@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	v1alpha1 "github.com/ruddervirt/aileron/api/v1alpha1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -88,7 +89,7 @@ func TestRebuildVolumes_MultiDisk(t *testing.T) {
 		},
 	})
 
-	tp.rebuildVolumes(vm, "bld", "server", "bld-out-server", "rootdisk")
+	tp.rebuildVolumes(vm, "bld", "server", "bld-out-server", "rootdisk", nil)
 
 	volumes, _, _ := unstructured.NestedSlice(vm.Object, "spec", "template", "spec", "volumes")
 	if len(volumes) != 2 {
@@ -122,7 +123,7 @@ func TestRebuildVolumes_NonRootBootDisk(t *testing.T) {
 		},
 	})
 
-	tp.rebuildVolumes(vm, "bld", "server", "bld-out-server", "os")
+	tp.rebuildVolumes(vm, "bld", "server", "bld-out-server", "os", nil)
 
 	if got := claimName(t, volumeByName(t, vm, "os")); got != "bld-out-server" {
 		t.Errorf("os (boot) claim = %q, want bld-out-server", got)
@@ -150,7 +151,7 @@ func TestRebuildVolumes_CloudInitStripsUserData(t *testing.T) {
 		},
 	})
 
-	tp.rebuildVolumes(vm, "bld", "server", "bld-out-server", "rootdisk")
+	tp.rebuildVolumes(vm, "bld", "server", "bld-out-server", "rootdisk", nil)
 
 	ci := volumeByName(t, vm, "cloudinit")
 	if ci == nil {
@@ -341,7 +342,7 @@ func TestConvertToTemplate_PreservesInvisibleAnnotation(t *testing.T) {
 	}
 	vmSpec := &v1alpha1.BuildVM{Name: "webserver", Source: v1alpha1.BuildSource{Blank: true}, Invisible: true}
 
-	converted, err := tp.convertToTemplate(context.Background(), build, "vm-bld", "bld-webserver", "bld-out-webserver", vmSpec, "")
+	converted, err := tp.convertToTemplate(context.Background(), build, "vm-bld", "bld-webserver", "bld-out-webserver", nil, vmSpec, "")
 	if err != nil {
 		t.Fatalf("convertToTemplate: %v", err)
 	}
@@ -382,7 +383,7 @@ func TestConvertToTemplate_OwnsEFIVarsPVCByVM(t *testing.T) {
 	}
 	vmSpec := &v1alpha1.BuildVM{Name: "webserver", Source: v1alpha1.BuildSource{Blank: true}}
 
-	if _, err := tp.convertToTemplate(context.Background(), build, "vm-bld", "bld-webserver", "bld-out-webserver", vmSpec, ""); err != nil {
+	if _, err := tp.convertToTemplate(context.Background(), build, "vm-bld", "bld-webserver", "bld-out-webserver", nil, vmSpec, ""); err != nil {
 		t.Fatalf("convertToTemplate: %v", err)
 	}
 
@@ -426,7 +427,7 @@ func TestConvertToTemplate_EFIOwnershipFailureDoesNotFailConversion(t *testing.T
 	}
 	vmSpec := &v1alpha1.BuildVM{Name: "webserver", Source: v1alpha1.BuildSource{Blank: true}}
 
-	converted, err := tp.convertToTemplate(context.Background(), build, "vm-bld", "bld-webserver", "bld-out-webserver", vmSpec, "")
+	converted, err := tp.convertToTemplate(context.Background(), build, "vm-bld", "bld-webserver", "bld-out-webserver", nil, vmSpec, "")
 	if err != nil {
 		t.Fatalf("convertToTemplate should not fail on a transient efivars-ownership error, got: %v", err)
 	}
@@ -463,7 +464,7 @@ func TestConvertToTemplate_RegeneratesHookAnnotationWithoutFloppy(t *testing.T) 
 		Floppy: &v1alpha1.Floppy{Files: []v1alpha1.FloppyFileRef{{Name: "Autounattend.xml"}}},
 	}
 
-	converted, err := tp.convertToTemplate(context.Background(), build, "vm-bld", "bld-installer", "bld-out-installer", vmSpec, "")
+	converted, err := tp.convertToTemplate(context.Background(), build, "vm-bld", "bld-installer", "bld-out-installer", nil, vmSpec, "")
 	if err != nil {
 		t.Fatalf("convertToTemplate: %v", err)
 	}
@@ -487,5 +488,123 @@ func TestConvertToTemplate_RegeneratesHookAnnotationWithoutFloppy(t *testing.T) 
 	}
 	if !strings.Contains(hookJSON, `"pvc"`) {
 		t.Errorf("template hookSidecars annotation missing PVC mount despite vmSpec.Floppy set: %s", hookJSON)
+	}
+}
+
+// A build disk that DiskCapturer kept as the output (captureKeepSource) is
+// the template's disk and must survive cleanup. An unrecorded build disk
+// (flat copy, or a legacy "-out-" clone) is still deleted, and finished
+// disk copy Jobs are removed.
+func TestCleanupEphemeralResources_KeepsRecordedBuildDisk(t *testing.T) {
+	const ns = "ruddervirt-system"
+	bootSrc := DiskDVName("bld-a", "server", 0, "rootdisk")
+	dataSrc := DiskDVName("bld-a", "server", 1, "data")
+	objs := make([]client.Object, 0, 4)
+	for _, n := range []string{bootSrc, dataSrc} {
+		dv := &unstructured.Unstructured{}
+		dv.SetGroupVersionKind(dvGVK)
+		dv.SetName(n)
+		dv.SetNamespace(ns)
+		objs = append(objs, dv)
+	}
+	copyJob := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{
+		Name: "bld-a-copy-server-data", Namespace: ns,
+		Labels: map[string]string{LabelBuildID: "bld-a", LabelComponent: LabelComponentDiskCopy},
+	}}
+	otherJob := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{
+		Name: "bld-b-copy-server-data", Namespace: ns,
+		Labels: map[string]string{LabelBuildID: "bld-b", LabelComponent: LabelComponentDiskCopy},
+	}}
+	objs = append(objs, copyJob, otherJob)
+	cl := fake.NewClientBuilder().WithScheme(isoScheme(t)).WithObjects(objs...).Build()
+
+	build := &v1alpha1.VirtualMachineBuild{
+		ObjectMeta: metav1.ObjectMeta{Name: "bld-a", Namespace: ns},
+		Spec: v1alpha1.VirtualMachineBuildSpec{VMs: []v1alpha1.BuildVM{{
+			Name:  "server",
+			Disks: []v1alpha1.BuildDisk{{Name: "rootdisk"}, {Name: "data"}},
+		}}},
+		Status: v1alpha1.VirtualMachineBuildStatus{
+			BuildID: "bld-a",
+			VMStatuses: []v1alpha1.VMBuildStatus{{
+				Name:              "server",
+				OutputDataVolume:  ns + "/" + bootSrc,
+				OutputDataVolumes: []v1alpha1.DiskOutputVolume{{Name: "data", DataVolume: ns + "/bld-a-out-server-data"}},
+			}},
+		},
+	}
+	if err := (&TemplateProvisioner{Client: cl}).cleanupEphemeralResources(context.Background(), build, ns); err != nil {
+		t.Fatalf("cleanupEphemeralResources: %v", err)
+	}
+
+	exists := func(obj client.Object, name string) bool {
+		err := cl.Get(context.Background(), types.NamespacedName{Name: name, Namespace: ns}, obj)
+		if err != nil && !apierrors.IsNotFound(err) {
+			t.Fatalf("get %s: %v", name, err)
+		}
+		return err == nil
+	}
+	dv := func() *unstructured.Unstructured {
+		u := &unstructured.Unstructured{}
+		u.SetGroupVersionKind(dvGVK)
+		return u
+	}
+	if !exists(dv(), bootSrc) {
+		t.Error("recorded build disk was deleted")
+	}
+	if exists(dv(), dataSrc) {
+		t.Error("unrecorded build disk survived cleanup")
+	}
+	if exists(&batchv1.Job{}, copyJob.Name) {
+		t.Error("own disk copy Job survived cleanup")
+	}
+	if !exists(&batchv1.Job{}, otherJob.Name) {
+		t.Error("another build's disk copy Job was deleted")
+	}
+}
+
+func TestOutputClaims(t *testing.T) {
+	vmSpec := &v1alpha1.BuildVM{Name: "server"}
+	build := &v1alpha1.VirtualMachineBuild{Status: v1alpha1.VirtualMachineBuildStatus{
+		BuildID: "bld",
+		VMStatuses: []v1alpha1.VMBuildStatus{
+			{Name: "other", OutputDataVolume: "ns/bld-other-src"},
+			{
+				Name:              "server",
+				OutputDataVolume:  "ns/bld-src-server",
+				OutputDataVolumes: []v1alpha1.DiskOutputVolume{{Name: "data", DataVolume: "ns/bld-server-data"}},
+			},
+		},
+	}}
+	boot, disks := outputClaims(build, vmSpec)
+	if boot != "bld-src-server" || disks["data"] != "bld-server-data" {
+		t.Errorf("outputClaims = %q %v, want recorded names", boot, disks)
+	}
+
+	// No status entry (should not happen after capture): legacy "-out-" names.
+	build.Status.VMStatuses = nil
+	boot, disks = outputClaims(build, vmSpec)
+	if boot != BuildNameForOutputDV("bld", "server") || len(disks) != 0 {
+		t.Errorf("fallback outputClaims = %q %v", boot, disks)
+	}
+}
+
+func TestRebuildVolumes_UsesRecordedDiskClaims(t *testing.T) {
+	vm := templateVMWithVolumes([]any{
+		map[string]any{"name": "rootdisk", "dataVolume": map[string]any{"name": "bld-src-server"}},
+		map[string]any{"name": "data", "dataVolume": map[string]any{"name": "bld-server-data"}},
+		map[string]any{"name": "scratch", "dataVolume": map[string]any{"name": "bld-server-scratch"}},
+	})
+	(&TemplateProvisioner{}).rebuildVolumes(vm, "bld", "server", "bld-src-server", "rootdisk",
+		map[string]string{"data": "bld-server-data"})
+
+	if got := claimName(t, volumeByName(t, vm, "rootdisk")); got != "bld-src-server" {
+		t.Errorf("rootdisk claim = %q", got)
+	}
+	if got := claimName(t, volumeByName(t, vm, "data")); got != "bld-server-data" {
+		t.Errorf("data claim = %q, want the recorded build disk", got)
+	}
+	if got := claimName(t, volumeByName(t, vm, "scratch")); got != BuildNameForOutputDiskDV("bld", "server", "scratch") {
+		t.Errorf("scratch claim = %q, want the -out- fallback", got)
 	}
 }

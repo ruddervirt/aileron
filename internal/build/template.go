@@ -13,6 +13,7 @@ import (
 	"github.com/ruddervirt/aileron/internal/kubevirt"
 	"github.com/ruddervirt/aileron/internal/network"
 
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -53,9 +54,9 @@ func (t *TemplateProvisioner) Handle(ctx context.Context, build *v1alpha1.Virtua
 	for i := range build.Spec.VMs {
 		vmSpec := &build.Spec.VMs[i]
 		vmName := BuildNameForBuildVM(BuildID(build), vmSpec.Name)
-		pvcName := BuildNameForOutputDV(BuildID(build), vmSpec.Name)
+		pvcName, diskClaims := outputClaims(build, vmSpec)
 
-		converted, err := t.convertToTemplate(ctx, build, buildNS, vmName, pvcName, vmSpec, topoAnnotation)
+		converted, err := t.convertToTemplate(ctx, build, buildNS, vmName, pvcName, diskClaims, vmSpec, topoAnnotation)
 		if err != nil {
 			return v1alpha1.BuildPhaseFailed, fmt.Errorf("converting build VM %s to template: %w", vmName, err)
 		}
@@ -84,9 +85,11 @@ func (t *TemplateProvisioner) cleanupEphemeralResources(ctx context.Context, bui
 	var errs []error
 
 	// Delete source DVs (the import DVs, not the output DVs) — boot disk and
-	// every secondary disk, now that DiskCapturer has cloned each into its
-	// own output DV.
+	// every secondary disk, now that DiskCapturer has copied each into its
+	// own output DV. A source DV that DiskCapturer kept as the output
+	// itself (captureKeepSource) is the template's disk and is kept.
 	for _, vmSpec := range build.Spec.VMs {
+		recorded := recordedOutputs(build, vmSpec.Name)
 		dvName := BuildNameForBuildVMDataVolume(BuildID(build), vmSpec.Name)
 		dv := &unstructured.Unstructured{}
 		dv.SetGroupVersionKind(schema.GroupVersionKind{
@@ -94,8 +97,10 @@ func (t *TemplateProvisioner) cleanupEphemeralResources(ctx context.Context, bui
 		})
 		dv.SetName(dvName)
 		dv.SetNamespace(buildNS)
-		if err := t.deleteAndCollect(ctx, dv, "source DV "+dvName); err != nil {
-			errs = append(errs, err)
+		if !recorded[buildNS+"/"+dvName] {
+			if err := t.deleteAndCollect(ctx, dv, "source DV "+dvName); err != nil {
+				errs = append(errs, err)
+			}
 		}
 
 		for i, disk := range DefaultDisks(&vmSpec) {
@@ -109,6 +114,9 @@ func (t *TemplateProvisioner) cleanupEphemeralResources(ctx context.Context, bui
 			})
 			extraDV.SetName(extraDVName)
 			extraDV.SetNamespace(buildNS)
+			if recorded[buildNS+"/"+extraDVName] {
+				continue
+			}
 			if err := t.deleteAndCollect(ctx, extraDV, "source DV "+extraDVName); err != nil {
 				errs = append(errs, err)
 			}
@@ -134,6 +142,22 @@ func (t *TemplateProvisioner) cleanupEphemeralResources(ctx context.Context, bui
 			dv := &isoCloneList.Items[i]
 			if err := t.deleteAndCollect(ctx, dv, "ISO clone DV "+dv.GetName()); err != nil {
 				errs = append(errs, err)
+			}
+		}
+	}
+
+	// Delete finished disk copy Jobs (captureFlatCopy) with their pods.
+	copyJobs := &batchv1.JobList{}
+	if err := t.Client.List(ctx, copyJobs,
+		client.InNamespace(buildNS),
+		client.MatchingLabels{LabelBuildID: BuildID(build), LabelComponent: LabelComponentDiskCopy},
+	); err != nil {
+		errs = append(errs, fmt.Errorf("listing disk copy Jobs: %w", err))
+	} else {
+		for i := range copyJobs.Items {
+			job := &copyJobs.Items[i]
+			if err := t.Client.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationBackground)); err != nil && !errors.IsNotFound(err) {
+				errs = append(errs, fmt.Errorf("deleting disk copy Job %s: %w", job.Name, err))
 			}
 		}
 	}
@@ -185,7 +209,7 @@ func (t *TemplateProvisioner) deleteAndCollect(ctx context.Context, obj client.O
 // PVC, cloud-init userData is removed (networkData kept), ISOs are dropped,
 // networks get placeholder NAD references, and build-time annotations are cleared.
 // Returns true if the VM was converted, false if already a template.
-func (t *TemplateProvisioner) convertToTemplate(ctx context.Context, build *v1alpha1.VirtualMachineBuild, namespace, vmName, pvcName string, vmSpec *v1alpha1.BuildVM, topoAnnotation string) (bool, error) {
+func (t *TemplateProvisioner) convertToTemplate(ctx context.Context, build *v1alpha1.VirtualMachineBuild, namespace, vmName, pvcName string, diskClaims map[string]string, vmSpec *v1alpha1.BuildVM, topoAnnotation string) (bool, error) {
 	// KubeVirt's VM controller writes status fields on the VM frequently
 	// during the build (e.g. ready, printableStatus, observedGeneration). A
 	// single get-mutate-update can lose the optimistic-concurrency race; the
@@ -283,7 +307,7 @@ func (t *TemplateProvisioner) convertToTemplate(ctx context.Context, build *v1al
 
 		// Rebuild volumes: boot disk → output PVC, additional data disks →
 		// their own captured output PVC, cloud-init → networkData only, drop ISOs.
-		t.rebuildVolumes(vm, BuildID(build), vmSpec.Name, pvcName, BootDisk(vmSpec).Name)
+		t.rebuildVolumes(vm, BuildID(build), vmSpec.Name, pvcName, BootDisk(vmSpec).Name, diskClaims)
 
 		// Rebuild disks: keep data disks, drop ISOs/CDROMs and pin the boot
 		// order to the boot disk so extra data disks can't steal the boot.
@@ -308,11 +332,12 @@ func (t *TemplateProvisioner) convertToTemplate(ctx context.Context, build *v1al
 // rebuildVolumes replaces volumes on the VM:
 //   - boot disk: source dataVolume → captured output PVC (pvcName)
 //   - additional data disks: source dataVolume → their own captured output
-//     PVC (BuildNameForOutputDiskDV), the same capture step the boot disk
-//     gets, so their content also survives cleanupEphemeralResources
+//     PVC (diskClaims[volume name], falling back to BuildNameForOutputDiskDV),
+//     the same capture step the boot disk gets, so their content also
+//     survives cleanupEphemeralResources
 //   - cloudinit: strip userData, keep networkData (or remove if no NICs)
 //   - ISOs: removed
-func (t *TemplateProvisioner) rebuildVolumes(vm *unstructured.Unstructured, buildID, vmName, pvcName, bootDiskName string) {
+func (t *TemplateProvisioner) rebuildVolumes(vm *unstructured.Unstructured, buildID, vmName, pvcName, bootDiskName string, diskClaims map[string]string) {
 	volumes, _, _ := unstructured.NestedSlice(vm.Object, "spec", "template", "spec", "volumes")
 
 	var kept []any
@@ -340,8 +365,12 @@ func (t *TemplateProvisioner) rebuildVolumes(vm *unstructured.Unstructured, buil
 				}
 			} else {
 				// Additional data disk → its own captured output PVC.
+				claim := diskClaims[name]
+				if claim == "" {
+					claim = BuildNameForOutputDiskDV(buildID, vmName, name)
+				}
 				vol["persistentVolumeClaim"] = map[string]any{
-					"claimName": BuildNameForOutputDiskDV(buildID, vmName, name),
+					"claimName": claim,
 				}
 			}
 			kept = append(kept, vol)
@@ -511,4 +540,54 @@ func (t *TemplateProvisioner) buildNetworkTopology(build *v1alpha1.VirtualMachin
 		return ""
 	}
 	return string(data)
+}
+
+// vmBuildStatus returns the status entry of the named build VM, or nil.
+func vmBuildStatus(build *v1alpha1.VirtualMachineBuild, vmName string) *v1alpha1.VMBuildStatus {
+	for i := range build.Status.VMStatuses {
+		if build.Status.VMStatuses[i].Name == vmName {
+			return &build.Status.VMStatuses[i]
+		}
+	}
+	return nil
+}
+
+// recordedOutputs returns the set of "namespace/name" output DVs that
+// DiskCapturer recorded for a VM (boot and secondary disks).
+func recordedOutputs(build *v1alpha1.VirtualMachineBuild, vmName string) map[string]bool {
+	out := map[string]bool{}
+	st := vmBuildStatus(build, vmName)
+	if st == nil {
+		return out
+	}
+	if st.OutputDataVolume != "" {
+		out[st.OutputDataVolume] = true
+	}
+	for _, d := range st.OutputDataVolumes {
+		out[d.DataVolume] = true
+	}
+	return out
+}
+
+// outputClaims returns the PVC names the template VM must use: the boot
+// disk's, and each secondary disk's keyed by disk (volume) name. They come
+// from the outputs DiskCapturer recorded in status (the "-out-" copy, or the
+// build disk itself when it was kept). If status has no entry, the "-out-"
+// names are used, as before the capture method switch.
+func outputClaims(build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1.BuildVM) (string, map[string]string) {
+	boot := BuildNameForOutputDV(BuildID(build), vmSpec.Name)
+	disks := map[string]string{}
+	st := vmBuildStatus(build, vmSpec.Name)
+	if st == nil {
+		return boot, disks
+	}
+	if _, name, err := parseNamespacedName(st.OutputDataVolume); err == nil && name != "" {
+		boot = name
+	}
+	for _, d := range st.OutputDataVolumes {
+		if _, name, err := parseNamespacedName(d.DataVolume); err == nil && name != "" {
+			disks[d.Name] = name
+		}
+	}
+	return boot, disks
 }

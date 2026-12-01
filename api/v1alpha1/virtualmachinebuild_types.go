@@ -808,7 +808,10 @@ type VMBuildStatus struct {
 	// +optional
 	Message string `json:"message,omitempty"`
 
-	// outputDataVolume is the namespace/name of the output DataVolume.
+	// outputDataVolume is the namespace/name of the boot disk's output
+	// DataVolume (its PVC has the same name). Depending on the storage
+	// driver, this is either the build disk itself or a flat copy of it.
+	// Builds captured by older versions record a "-out-" clone.
 	// +optional
 	OutputDataVolume string `json:"outputDataVolume,omitempty"`
 

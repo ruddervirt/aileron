@@ -239,18 +239,7 @@ mdir -i /efi/floppy.img ::
 ls -la /efi/floppy.img
 echo "Floppy image created successfully"
 `
-		operatorImage := os.Getenv("OPERATOR_IMAGE")
-		// Use the helper image (Alpine with mtools/dosfstools).
-		// Derive from OPERATOR_IMAGE by replacing the image name suffix.
-		helperImage := "alpine:3.21"
-		if operatorImage != "" {
-			if idx := strings.LastIndex(operatorImage, ":"); idx > 0 {
-				base := operatorImage[:idx]
-				tag := operatorImage[idx:]
-				// ghcr.io/ruddervirt/aileron:tag -> ghcr.io/ruddervirt/aileron/helper:tag
-				helperImage = base + "/helper" + tag
-			}
-		}
+		helperImage := helperImage()
 
 		logger.Info("Creating floppy image Job", "name", jobName, "image", helperImage)
 		backoffLimit := int32(2)
@@ -310,18 +299,7 @@ echo "Floppy image created successfully"
 			},
 		}
 
-		// Add imagePullSecrets if configured.
-		if secrets := os.Getenv("IMAGE_PULL_SECRETS"); secrets != "" {
-			for s := range strings.SplitSeq(secrets, ",") {
-				s = strings.TrimSpace(s)
-				if s != "" {
-					job.Spec.Template.Spec.ImagePullSecrets = append(
-						job.Spec.Template.Spec.ImagePullSecrets,
-						corev1.LocalObjectReference{Name: s},
-					)
-				}
-			}
-		}
+		job.Spec.Template.Spec.ImagePullSecrets = imagePullSecrets()
 
 		if err := k8sClient.Create(ctx, job); err != nil && !errors.IsAlreadyExists(err) {
 			return fmt.Errorf("creating floppy image Job: %w", err)
@@ -578,4 +556,26 @@ func ResolveFile(build *v1alpha1.VirtualMachineBuild, name string) (*v1alpha1.Bu
 		}
 	}
 	return nil, fmt.Errorf("file %q not found in spec.files", name)
+}
+
+// helperImage returns the build helper image (Alpine with mtools, dosfstools
+// and qemu-img), derived from OPERATOR_IMAGE by replacing the image name
+// suffix: ghcr.io/ruddervirt/aileron:tag -> ghcr.io/ruddervirt/aileron/helper:tag.
+func helperImage() string {
+	operatorImage := os.Getenv("OPERATOR_IMAGE")
+	if idx := strings.LastIndex(operatorImage, ":"); idx > 0 {
+		return operatorImage[:idx] + "/helper" + operatorImage[idx:]
+	}
+	return "alpine:3.21"
+}
+
+// imagePullSecrets returns the pull secrets listed in IMAGE_PULL_SECRETS.
+func imagePullSecrets() []corev1.LocalObjectReference {
+	var refs []corev1.LocalObjectReference
+	for s := range strings.SplitSeq(os.Getenv("IMAGE_PULL_SECRETS"), ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			refs = append(refs, corev1.LocalObjectReference{Name: s})
+		}
+	}
+	return refs
 }

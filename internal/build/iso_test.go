@@ -9,6 +9,7 @@ import (
 	"time"
 
 	v1alpha1 "github.com/ruddervirt/aileron/api/v1alpha1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -21,6 +22,9 @@ func isoScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	s := runtime.NewScheme()
 	if err := corev1.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := batchv1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
 	s.AddKnownTypeWithName(dvGVK, &unstructured.Unstructured{})

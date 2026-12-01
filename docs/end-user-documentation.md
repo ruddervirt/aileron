@@ -447,7 +447,7 @@ spec:
 | `Pending` | Build accepted, not started |
 | `Networking` | Creating VPCs/subnets |
 | `Building` | VMs booting and provisioning |
-| `CapturingDisks` | Provisioning done; shutting down and snapshotting disks |
+| `CapturingDisks` | Provisioning done; VMs are shut down and their disks become the template's disks. On Ceph RBD storage, each disk is first copied in full into a new independent disk (a `<buildID>-copy-*` Job), so templates do not build up long clone chains. On other storage, the build disk itself becomes the template disk. |
 | `TemplateProvisioning` | Creating halted template VMs from disks |
 | `Succeeded` | Template namespace ready — clones can use this build's `status.buildID`-derived name |
 | `Failed` | Build failed; check `status.message` and per-VM `status.vmStatuses[].message` |

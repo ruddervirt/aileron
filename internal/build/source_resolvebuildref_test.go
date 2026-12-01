@@ -131,3 +131,43 @@ func TestResolveBuildRef_NoSecondaryDisks(t *testing.T) {
 		t.Errorf("parentDataDisks = %v, want nil", resolved.parentDataDisks)
 	}
 }
+
+// A parent captured with captureKeepSource records its build disk ("-src-")
+// as the output; a child resolves it exactly like a legacy "-out-" output.
+const tmplNS = "tmpl-ns"
+
+func TestResolveBuildRef_KeptBuildDiskOutput(t *testing.T) {
+	parent := &v1alpha1.VirtualMachineBuild{
+		ObjectMeta: metav1.ObjectMeta{Name: "parent", Namespace: "default"},
+		Status: v1alpha1.VirtualMachineBuildStatus{
+			Phase: v1alpha1.BuildPhaseSucceeded,
+			VMStatuses: []v1alpha1.VMBuildStatus{{
+				Name:             "base",
+				OutputDataVolume: tmplNS + "/bld-src-base",
+			}},
+		},
+	}
+	pvc := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: "bld-src-base", Namespace: tmplNS},
+		Spec: corev1.PersistentVolumeClaimSpec{
+			Resources: corev1.VolumeResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("23Gi")},
+			},
+		},
+	}
+	c := fake.NewClientBuilder().WithScheme(resolveBuildRefScheme(t)).WithObjects(parent, pvc).Build()
+	s := &SourceImporter{Client: c}
+	child := &v1alpha1.VirtualMachineBuild{ObjectMeta: metav1.ObjectMeta{Name: "child", Namespace: "default"}}
+
+	resolved, err := s.resolveBuildRef(context.Background(), child, &v1alpha1.BuildVM{Name: "server"},
+		&v1alpha1.BuildReference{Name: "parent"})
+	if err != nil {
+		t.Fatalf("resolveBuildRef: %v", err)
+	}
+	if resolved.pvcName != "bld-src-base" || resolved.pvcNamespace != tmplNS {
+		t.Errorf("source = %s/%s, want tmpl-ns/bld-src-base", resolved.pvcNamespace, resolved.pvcName)
+	}
+	if resolved.sourceSize == nil || resolved.sourceSize.String() != "23Gi" {
+		t.Errorf("sourceSize = %v, want 23Gi", resolved.sourceSize)
+	}
+}

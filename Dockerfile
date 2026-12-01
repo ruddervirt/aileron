@@ -71,7 +71,7 @@ ENTRYPOINT ["/bin/sh"]
 # Build helper (disk image creation, etc.)
 FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab AS helper
 LABEL org.opencontainers.image.source="https://github.com/ruddervirt/aileron"
-RUN apk add --no-cache mtools dosfstools cdrkit
+RUN apk add --no-cache mtools dosfstools cdrkit qemu-img
 ENTRYPOINT ["/bin/sh"]
 
 # KubeVirt sidecar hook (EFI firmware + floppy device injection)

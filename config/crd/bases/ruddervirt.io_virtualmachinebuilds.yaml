@@ -1243,8 +1243,11 @@ spec:
                       description: name is the VM name (matches spec.vms[].name).
                       type: string
                     outputDataVolume:
-                      description: outputDataVolume is the namespace/name of the output
-                        DataVolume.
+                      description: |-
+                        outputDataVolume is the namespace/name of the boot disk's output
+                        DataVolume (its PVC has the same name). Depending on the storage
+                        driver, this is either the build disk itself or a flat copy of it.
+                        Builds captured by older versions record a "-out-" clone.
                       type: string
                     outputDataVolumes:
                       description: |-
