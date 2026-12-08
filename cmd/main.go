@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
@@ -25,6 +26,7 @@ import (
 
 	aileroniov1alpha1 "github.com/ruddervirt/aileron/api/v1alpha1"
 	"github.com/ruddervirt/aileron/internal/build"
+	"github.com/ruddervirt/aileron/internal/clone"
 	"github.com/ruddervirt/aileron/internal/controller"
 	"github.com/ruddervirt/aileron/internal/kubevirt"
 	// +kubebuilder:scaffold:imports
@@ -225,6 +227,12 @@ func main() {
 		RESTConfig:      mgr.GetConfig(),
 		APIReader:       mgr.GetAPIReader(),
 		DefaultCloneTTL: envDuration("CLONE_DEFAULT_TTL"),
+		MaxConcurrentProvisioning: envInt("CLONE_MAX_CONCURRENT_PROVISIONING",
+			controller.DefaultCloneMaxConcurrentProvisioning),
+		PVCTimeouts: clone.PVCTimeouts{
+			Start:     envDuration("CLONE_PVC_START_TIMEOUT"),
+			Provision: envDuration("CLONE_PVC_PROVISION_TIMEOUT"),
+		},
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "VirtualMachineClone")
 		os.Exit(1)
@@ -291,4 +299,19 @@ func envDuration(name string) time.Duration {
 		return 0
 	}
 	return d
+}
+
+// envInt parses a non-negative integer from an environment variable, returning def
+// when it is unset or invalid.
+func envInt(name string, def int) int {
+	v := os.Getenv(name)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		setupLog.Error(err, "Ignoring invalid integer env var", "name", name, "value", v)
+		return def
+	}
+	return n
 }

@@ -26,9 +26,84 @@ import (
 
 const EFIVarsVolumeName = "efivars"
 
-// pendingPVCThreshold bounds how long a clone PVC may sit Pending with a healthy
-// snapshot before the clone is failed instead of retried forever.
-const pendingPVCThreshold = 5 * time.Minute
+// Default limits for a clone PVC that stays Pending. See PVCTimeouts.
+const (
+	DefaultPVCStartTimeout     = 10 * time.Minute
+	DefaultPVCProvisionTimeout = 10 * time.Minute
+)
+
+// PVCTimeouts bounds how long a clone PVC may stay Pending with a healthy
+// snapshot before the clone is failed instead of retried forever. Time the PVC
+// spends in the CSI provisioner's work queue is measured separately from time
+// spent provisioning, so a slow but healthy burst does not look stuck.
+type PVCTimeouts struct {
+	// Start bounds the time from PVC creation to the provisioner's first
+	// "Provisioning" event: a backstop for a PVC that is never picked up.
+	// Zero means DefaultPVCStartTimeout.
+	Start time.Duration
+	// Provision bounds the time from the first "Provisioning" event to Bound.
+	// Zero means DefaultPVCProvisionTimeout.
+	Provision time.Duration
+}
+
+func (t PVCTimeouts) start() time.Duration {
+	if t.Start > 0 {
+		return t.Start
+	}
+	return DefaultPVCStartTimeout
+}
+
+func (t PVCTimeouts) provision() time.Duration {
+	if t.Provision > 0 {
+		return t.Provision
+	}
+	return DefaultPVCProvisionTimeout
+}
+
+// EventInvolvedObjectNameField indexes core/v1 Events by involvedObject.name, so
+// the PVC check can list one PVC's events from the cache.
+const EventInvolvedObjectNameField = "involvedObject.name"
+
+// IndexEventByInvolvedObjectName is the IndexerFunc for EventInvolvedObjectNameField.
+func IndexEventByInvolvedObjectName(obj client.Object) []string {
+	ev, ok := obj.(*corev1.Event)
+	if !ok || ev.InvolvedObject.Name == "" {
+		return nil
+	}
+	return []string{ev.InvolvedObject.Name}
+}
+
+// Event reasons the external CSI provisioner (sig-storage-lib-external-provisioner)
+// records on a PVC. The PV controller also records ProvisioningFailed (for example
+// for a missing StorageClass).
+const (
+	eventReasonProvisioning       = "Provisioning"
+	eventReasonProvisioningFailed = "ProvisioningFailed"
+)
+
+// permanentProvisioningErrors are ProvisioningFailed message fragments that a
+// retry cannot fix. A PVC that reports one fails its clone at once.
+var permanentProvisioningErrors = []string{
+	"code = InvalidArgument",
+	"code = Unimplemented",
+	"code = OutOfRange",
+	"is less than the size", // requested size smaller than the source snapshot
+	`storageclass.storage.k8s.io "`,
+}
+
+func isPermanentProvisioningError(msg string) bool {
+	for _, frag := range permanentProvisioningErrors {
+		if !strings.Contains(msg, frag) {
+			continue
+		}
+		// A missing StorageClass is permanent; other StorageClass errors are not.
+		if strings.HasPrefix(frag, "storageclass") && !strings.Contains(msg, "not found") {
+			continue
+		}
+		return true
+	}
+	return false
+}
 
 // ErrSnapshotUnusable marks a terminal clone-volume provisioning failure: the
 // VolumeSnapshot data source is missing or being deleted, or the PVC cannot
@@ -44,6 +119,8 @@ func IsSnapshotUnusable(err error) bool {
 // VolumeManager handles volume provisioning for clone operations.
 type VolumeManager struct {
 	Client client.Client
+	// Timeouts bounds Pending clone PVCs. Zero fields use the defaults.
+	Timeouts PVCTimeouts
 }
 
 // CloneVMName derives the cloned VM's name from the cloneID and the short VM
@@ -183,7 +260,7 @@ func (v *VolumeManager) EnsureClonePVC(ctx context.Context, cloneID string, stat
 // reconcileExistingClonePVC inspects a clone PVC that already exists. A Bound PVC is
 // verified to sit on aileron-provisioned storage (guarding against a stray Available
 // PV being statically adopted). A still-Pending PVC is checked against its snapshot
-// source and its age so it can never spin forever.
+// source and the provisioner's progress so it can never spin forever.
 func (v *VolumeManager) reconcileExistingClonePVC(ctx context.Context, state *v1alpha1.CloneVolumeStatus, cloneNamespace string, pvc *corev1.PersistentVolumeClaim) (bool, error) {
 	logger := log.FromContext(ctx)
 
@@ -206,6 +283,7 @@ func (v *VolumeManager) reconcileExistingClonePVC(ctx context.Context, state *v1
 			return false, nil
 		}
 		state.Phase = v1alpha1.CloneVolumePhasePVCBound
+		state.Message = ""
 		return true, nil
 	}
 
@@ -220,13 +298,102 @@ func (v *VolumeManager) reconcileExistingClonePVC(ctx context.Context, state *v1
 			ErrSnapshotUnusable, state.SnapshotName, state.VolumeName)
 	}
 
-	// Snapshot looks healthy but the PVC has been Pending too long — provisioning is
-	// stuck. Surface it as a clone failure instead of an indefinite Pending PVC.
-	if !pvc.CreationTimestamp.IsZero() && time.Since(pvc.CreationTimestamp.Time) > pendingPVCThreshold {
-		return false, fmt.Errorf("%w: PVC %s for volume %s has been Pending for over %s",
-			ErrSnapshotUnusable, pvc.Name, state.VolumeName, pendingPVCThreshold)
+	return v.checkPendingPVC(ctx, state, pvc)
+}
+
+// provisioningSignals summarizes the provisioner's events on one PVC.
+type provisioningSignals struct {
+	started   time.Time // earliest "Provisioning" event; zero if none
+	lastError string    // newest ProvisioningFailed message; "" if none
+	permanent string    // a ProvisioningFailed message no retry can fix; "" if none
+}
+
+// readProvisioningSignals reads the events recorded on pvc. Events of an earlier
+// PVC with the same name are ignored (matched by UID).
+func (v *VolumeManager) readProvisioningSignals(ctx context.Context, pvc *corev1.PersistentVolumeClaim) (provisioningSignals, error) {
+	var sig provisioningSignals
+	events := &corev1.EventList{}
+	if err := v.Client.List(ctx, events, client.InNamespace(pvc.Namespace),
+		client.MatchingFields{EventInvolvedObjectNameField: pvc.Name}); err != nil {
+		return sig, fmt.Errorf("listing events for PVC %s: %w", pvc.Name, err)
+	}
+	var lastErrorAt time.Time
+	for i := range events.Items {
+		ev := &events.Items[i]
+		if ev.InvolvedObject.Kind != "PersistentVolumeClaim" || (pvc.UID != "" && ev.InvolvedObject.UID != pvc.UID) {
+			continue
+		}
+		first, last := eventTimes(ev)
+		switch ev.Reason {
+		case eventReasonProvisioning:
+			if sig.started.IsZero() || first.Before(sig.started) {
+				sig.started = first
+			}
+		case eventReasonProvisioningFailed:
+			if sig.lastError == "" || last.After(lastErrorAt) {
+				sig.lastError, lastErrorAt = ev.Message, last
+			}
+			if isPermanentProvisioningError(ev.Message) {
+				sig.permanent = ev.Message
+			}
+		}
+	}
+	return sig, nil
+}
+
+// eventTimes returns when an (possibly aggregated) event first and last occurred.
+func eventTimes(ev *corev1.Event) (first, last time.Time) {
+	switch {
+	case !ev.FirstTimestamp.IsZero():
+		first = ev.FirstTimestamp.Time
+	case !ev.EventTime.IsZero():
+		first = ev.EventTime.Time
+	default:
+		first = ev.CreationTimestamp.Time
+	}
+	last = first
+	if !ev.LastTimestamp.IsZero() {
+		last = ev.LastTimestamp.Time
+	}
+	if ev.Series != nil && !ev.Series.LastObservedTime.IsZero() {
+		last = ev.Series.LastObservedTime.Time
+	}
+	return first, last
+}
+
+// checkPendingPVC decides whether a Pending clone PVC (with a healthy snapshot)
+// is still progressing. It fails on a permanent provisioning error, on a PVC the
+// provisioner never picks up within Timeouts.Start, and on a PVC that does not
+// bind within Timeouts.Provision of the provisioner starting on it. Time spent
+// waiting in the provisioner's queue does not count against Timeouts.Provision.
+func (v *VolumeManager) checkPendingPVC(ctx context.Context, state *v1alpha1.CloneVolumeStatus, pvc *corev1.PersistentVolumeClaim) (bool, error) {
+	sig, err := v.readProvisioningSignals(ctx, pvc)
+	if err != nil {
+		return false, err
+	}
+	if sig.permanent != "" {
+		return false, fmt.Errorf("%w: PVC %s for volume %s failed to provision: %s",
+			ErrSnapshotUnusable, pvc.Name, state.VolumeName, sig.permanent)
 	}
 
+	lastErr := ""
+	if sig.lastError != "" {
+		lastErr = " (last error: " + sig.lastError + ")"
+	}
+	if sig.started.IsZero() {
+		state.Message = "waiting for the storage provisioner to start"
+		if limit := v.Timeouts.start(); !pvc.CreationTimestamp.IsZero() && time.Since(pvc.CreationTimestamp.Time) > limit {
+			return false, fmt.Errorf("%w: PVC %s for volume %s: the storage provisioner did not start within %s%s",
+				ErrSnapshotUnusable, pvc.Name, state.VolumeName, limit, lastErr)
+		}
+		return false, nil
+	}
+
+	state.Message = "storage provisioner is provisioning the volume"
+	if limit := v.Timeouts.provision(); time.Since(sig.started) > limit {
+		return false, fmt.Errorf("%w: PVC %s for volume %s is still Pending %s after the storage provisioner started%s",
+			ErrSnapshotUnusable, pvc.Name, state.VolumeName, limit, lastErr)
+	}
 	return false, nil
 }
 

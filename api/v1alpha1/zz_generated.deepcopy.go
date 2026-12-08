@@ -1423,6 +1423,15 @@ func (in *VirtualMachineCloneStatus) DeepCopyInto(out *VirtualMachineCloneStatus
 		in, out := &in.StartTime, &out.StartTime
 		*out = (*in).DeepCopy()
 	}
+	if in.QueuedAt != nil {
+		in, out := &in.QueuedAt, &out.QueuedAt
+		*out = (*in).DeepCopy()
+	}
+	if in.QueueWait != nil {
+		in, out := &in.QueueWait, &out.QueueWait
+		*out = new(v1.Duration)
+		**out = **in
+	}
 	if in.CompletionTime != nil {
 		in, out := &in.CompletionTime, &out.CompletionTime
 		*out = (*in).DeepCopy()

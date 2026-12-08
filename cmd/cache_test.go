@@ -21,12 +21,21 @@ func TestManagerCacheOptionsScopesToOperatorNamespace(t *testing.T) {
 		t.Fatalf("DefaultNamespaces = %v, want ruddervirt-system", opts.DefaultNamespaces)
 	}
 
-	if len(opts.ByObject) != 1 {
-		t.Fatalf("ByObject has %d entries, want 1 (Pod)", len(opts.ByObject))
+	if len(opts.ByObject) != 2 {
+		t.Fatalf("ByObject has %d entries, want 2 (Pod, Event)", len(opts.ByObject))
 	}
 	for obj, by := range opts.ByObject {
+		if _, ok := obj.(*corev1.Event); ok {
+			if by.Field == nil || by.Field.String() != "involvedObject.kind=PersistentVolumeClaim" {
+				t.Fatalf("Event cache field selector = %v, want involvedObject.kind=PersistentVolumeClaim", by.Field)
+			}
+			if len(by.Namespaces) != 0 {
+				t.Fatalf("Event cache namespaces = %v, want the default (operator namespace)", by.Namespaces)
+			}
+			continue
+		}
 		if _, ok := obj.(*corev1.Pod); !ok {
-			t.Fatalf("ByObject key %T, want *corev1.Pod", obj)
+			t.Fatalf("ByObject key %T, want *corev1.Pod or *corev1.Event", obj)
 		}
 		if len(by.Namespaces) != 2 {
 			t.Fatalf("Pod namespaces = %v, want operator namespace and %s", by.Namespaces, network.OVNOVSNamespace)

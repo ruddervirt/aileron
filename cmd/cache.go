@@ -4,6 +4,7 @@ package main
 
 import (
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -22,6 +23,11 @@ func managerCacheOptions(operatorNS string) cache.Options {
 			operatorNS: {},
 		},
 		ByObject: map[client.Object]cache.ByObject{
+			// The clone reconciler reads the CSI provisioner's events on clone
+			// PVCs. Cache only PVC events, not every event in the namespace.
+			&corev1.Event{}: {
+				Field: fields.OneTermEqualSelector("involvedObject.kind", "PersistentVolumeClaim"),
+			},
 			&corev1.Pod{}: {
 				Namespaces: map[string]cache.Config{
 					operatorNS: {},

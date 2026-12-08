@@ -68,7 +68,9 @@ rules:
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [""]
     resources: [events]
-    verbs: [create, patch]
+    # get/list/watch: the clone reconciler reads the CSI provisioner's events on
+    # clone PVCs to tell queue wait from stuck provisioning.
+    verbs: [create, patch, get, list, watch]
   - apiGroups: [events.k8s.io]
     resources: [events]
     verbs: [create, patch]

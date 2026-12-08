@@ -9,13 +9,17 @@ import (
 // --- Phase enums ---
 
 // ClonePhase represents the overall clone phase.
-// +kubebuilder:validation:Enum=Pending;Validating;SnapshotSelection;VolumeProvisioning;Networking;VMProvisioning;Ready;Failed
+// +kubebuilder:validation:Enum=Pending;Validating;SnapshotSelection;Queued;VolumeProvisioning;Networking;VMProvisioning;Ready;Failed
 type ClonePhase string
 
 const (
-	ClonePhasePending            ClonePhase = "Pending"
-	ClonePhaseValidating         ClonePhase = "Validating"
-	ClonePhaseSnapshotSelection  ClonePhase = "SnapshotSelection"
+	ClonePhasePending           ClonePhase = "Pending"
+	ClonePhaseValidating        ClonePhase = "Validating"
+	ClonePhaseSnapshotSelection ClonePhase = "SnapshotSelection"
+	// ClonePhaseQueued: snapshots are ready and the clone waits for a volume
+	// provisioning slot (the operator's concurrency limit). Time spent here does
+	// not count against spec.timeout.
+	ClonePhaseQueued             ClonePhase = "Queued"
 	ClonePhaseVolumeProvisioning ClonePhase = "VolumeProvisioning"
 	ClonePhaseNetworking         ClonePhase = "Networking"
 	ClonePhaseVMProvisioning     ClonePhase = "VMProvisioning"
@@ -99,6 +103,7 @@ type VirtualMachineCloneSpec struct {
 	VMOverrides []VMOverride `json:"vmOverrides,omitempty"`
 
 	// timeout is the maximum duration for the entire clone operation. Defaults to "15m".
+	// Time spent in the Queued phase (waiting for a volume provisioning slot) is not counted.
 	// +kubebuilder:default="15m"
 	// +optional
 	Timeout *metav1.Duration `json:"timeout,omitempty"`
@@ -285,6 +290,16 @@ type VirtualMachineCloneStatus struct {
 	// startTime is when the clone started.
 	// +optional
 	StartTime *metav1.Time `json:"startTime,omitempty"`
+
+	// queuedAt is when the clone entered the Queued phase to wait for a volume
+	// provisioning slot. Unset when the clone was never queued.
+	// +optional
+	QueuedAt *metav1.Time `json:"queuedAt,omitempty"`
+
+	// queueWait is how long the clone waited in the Queued phase. It is set when
+	// the clone leaves the queue and is excluded from spec.timeout.
+	// +optional
+	QueueWait *metav1.Duration `json:"queueWait,omitempty"`
 
 	// completionTime is when the clone finished.
 	// +optional

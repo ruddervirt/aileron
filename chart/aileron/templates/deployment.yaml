@@ -55,6 +55,21 @@ spec:
             - name: FAILURE_RETENTION
               value: "{{ .Values.failureRetention }}"
             {{- end }}
+            {{- with .Values.clone }}
+            {{- if not (kindIs "invalid" .maxConcurrentProvisioning) }}
+            # Emitted even when 0 so an explicit 0 (unlimited) reaches the operator.
+            - name: CLONE_MAX_CONCURRENT_PROVISIONING
+              value: {{ .maxConcurrentProvisioning | quote }}
+            {{- end }}
+            {{- if .pvcStartTimeout }}
+            - name: CLONE_PVC_START_TIMEOUT
+              value: {{ .pvcStartTimeout | quote }}
+            {{- end }}
+            {{- if .pvcProvisionTimeout }}
+            - name: CLONE_PVC_PROVISION_TIMEOUT
+              value: {{ .pvcProvisionTimeout | quote }}
+            {{- end }}
+            {{- end }}
             - name: OPERATOR_NAMESPACE
               value: "{{ .Release.Namespace }}"
             - name: OPERATOR_IMAGE

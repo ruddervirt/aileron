@@ -578,6 +578,7 @@ spec:
 | `Pending` | Clone accepted; resolving age anchor/expiry |
 | `Validating` | Confirming the template exists and is well-formed |
 | `SnapshotSelection` | Selecting the CSI VolumeSnapshot to restore from |
+| `Queued` | Waiting for a volume provisioning slot. The operator limits how many clones provision volumes at the same time. `status.message` gives the queue position. |
 | `VolumeProvisioning` | Restoring snapshots into new PVCs |
 | `Networking` | Creating VPCs/subnets/egress gateway |
 | `VMProvisioning` | Creating the cloned VMs |
@@ -587,6 +588,8 @@ spec:
 Per-volume `status.volumeStates[].phase` (`CloneVolumePhase`): `Pending` → `SnapshotSelected` → `SnapshotReady` → `PersistentVolumeReady` → `PVCBound` → `Complete`.
 
 Conditions: `TemplateValidated`, `SnapshotSelected`, `SnapshotsReady`, `VolumesReady`, `NetworkReady`, `VMProvisioned`, `Ready`, `AgeAnchorResolved`, `ExpiryResolved`.
+
+`status.queuedAt` records when the clone entered `Queued`. `status.queueWait` records how long it waited there. A clone goes straight from `SnapshotSelection` to `VolumeProvisioning` when the operator has no concurrency limit.
 
 `status.ageAnchor` and `status.expiresAt` are resolved once in the `Pending` phase and then remain fixed — read them directly rather than recomputing TTL math from `spec.ttl` and `metadata.creationTimestamp`, as a `replacesCloneID` clone's `expiresAt` won't equal `creationTimestamp + ttl`.
 
@@ -598,7 +601,8 @@ Conditions: `TemplateValidated`, `SnapshotSelected`, `SnapshotsReady`, `VolumesR
 
 ### Troubleshooting Pointers
 
-- `spec.timeout` defaults to `15m` for the whole clone process.
+- `spec.timeout` defaults to `15m` for the whole clone process. Time in the `Queued` phase does not count.
+- A clone PVC fails the clone in three cases. The storage provisioner reports a permanent error. The provisioner does not start on the PVC within 10 minutes of its creation. The PVC does not bind within 10 minutes after the provisioner started. The operator administrator can change both limits. The failure message names the PVC and the volume.
 - A clone stuck in `Validating` usually means `spec.templateName` doesn't resolve to a `Succeeded` build's template namespace — check the build's `status.phase` first.
 
 ### See Also

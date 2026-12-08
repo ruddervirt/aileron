@@ -5,10 +5,13 @@ package controller
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -49,12 +52,17 @@ const cloneFinalizerName = "ruddervirt.io/clone-finalizer"
 // migration.
 const defaultCloneTTL = 720 * time.Hour
 
+// DefaultCloneMaxConcurrentProvisioning is the volume provisioning concurrency
+// cap used when CLONE_MAX_CONCURRENT_PROVISIONING is unset.
+const DefaultCloneMaxConcurrentProvisioning = 10
+
 // +kubebuilder:rbac:groups=ruddervirt.io,resources=virtualmachineclones,verbs=get;list;watch;create;update;patch;delete,namespace=ruddervirt-system
 // +kubebuilder:rbac:groups=ruddervirt.io,resources=virtualmachineclones/status,verbs=get;update;patch,namespace=ruddervirt-system
 // +kubebuilder:rbac:groups=ruddervirt.io,resources=virtualmachineclones/finalizers,verbs=update,namespace=ruddervirt-system
 // +kubebuilder:rbac:groups=snapshot.storage.k8s.io,resources=volumesnapshotcontents;volumesnapshotclasses,verbs=get;list;watch;create;delete
 // +kubebuilder:rbac:groups=snapshot.storage.k8s.io,resources=volumesnapshots,verbs=get;list;watch;create;delete,namespace=ruddervirt-system
 // +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch;create;update;patch;delete,namespace=ruddervirt-system
+// +kubebuilder:rbac:groups="",resources=events,verbs=get;list;watch,namespace=ruddervirt-system
 // +kubebuilder:rbac:groups=kubevirt.io,resources=virtualmachines,verbs=get;list;watch;create;delete,namespace=ruddervirt-system
 // +kubebuilder:rbac:groups=kubevirt.io,resources=virtualmachineinstances,verbs=get;list;watch,namespace=ruddervirt-system
 // +kubebuilder:rbac:groups=kubeovn.io,resources=vpcs;subnets,verbs=get;list;watch;create;delete;update;patch
@@ -75,6 +83,19 @@ type VirtualMachineCloneReconciler struct {
 	// spec.ttl. Zero means "use the built-in defaultCloneTTL" (mirrors
 	// PVCReaper.Interval's zero-means-default convention).
 	DefaultCloneTTL time.Duration
+
+	// MaxConcurrentProvisioning caps how many clones may be in the
+	// VolumeProvisioning phase at once. Clones beyond the cap wait in the Queued
+	// phase, in FIFO order, so a burst waits inside aileron instead of in the CSI
+	// provisioner's queue. Zero means unlimited (no Queued phase).
+	MaxConcurrentProvisioning int
+
+	// PVCTimeouts bounds Pending clone PVCs. Zero fields use the defaults.
+	PVCTimeouts clone.PVCTimeouts
+
+	// admitMu serializes the queue admission decision (count slots -> decide ->
+	// status write).
+	admitMu sync.Mutex
 
 	snapshotManager clone.SnapshotManager
 	volumeManager   clone.VolumeManager
@@ -114,14 +135,21 @@ func (r *VirtualMachineCloneReconciler) Reconcile(ctx context.Context, req ctrl.
 		vmClone.Status.StartTime = &now
 	}
 
-	// Check timeout.
-	if vmClone.Status.Phase != v1alpha1.ClonePhaseReady && vmClone.Status.Phase != v1alpha1.ClonePhaseFailed {
+	// Check timeout. Time spent Queued for a volume provisioning slot does not
+	// count: a clone that waits its turn during a burst is not stuck.
+	if phase := vmClone.Status.Phase; phase != v1alpha1.ClonePhaseReady && phase != v1alpha1.ClonePhaseFailed && phase != v1alpha1.ClonePhaseQueued {
 		timeout := 15 * time.Minute
 		if vmClone.Spec.Timeout != nil {
 			timeout = vmClone.Spec.Timeout.Duration
 		}
-		if vmClone.Status.StartTime != nil && time.Since(vmClone.Status.StartTime.Time) > timeout {
-			return r.failClone(ctx, vmClone, fmt.Errorf("clone timed out after %s", timeout))
+		if vmClone.Status.StartTime != nil {
+			elapsed := time.Since(vmClone.Status.StartTime.Time)
+			if vmClone.Status.QueueWait != nil {
+				elapsed -= vmClone.Status.QueueWait.Duration
+			}
+			if elapsed > timeout {
+				return r.failClone(ctx, vmClone, fmt.Errorf("clone timed out after %s%s", timeout, pendingVolumesSuffix(vmClone)))
+			}
 		}
 	}
 
@@ -135,6 +163,8 @@ func (r *VirtualMachineCloneReconciler) Reconcile(ctx context.Context, req ctrl.
 		result, err = r.handleValidating(ctx, vmClone)
 	case v1alpha1.ClonePhaseSnapshotSelection:
 		result, err = r.handleSnapshotSelection(ctx, vmClone)
+	case v1alpha1.ClonePhaseQueued:
+		result, err = r.handleQueued(ctx, vmClone)
 	case v1alpha1.ClonePhaseVolumeProvisioning:
 		result, err = r.handleVolumeProvisioning(ctx, vmClone)
 	case v1alpha1.ClonePhaseNetworking:
@@ -278,13 +308,150 @@ func (r *VirtualMachineCloneReconciler) handleSnapshotSelection(ctx context.Cont
 		Reason:  "Ready",
 		Message: "all snapshots ready",
 	})
-	vmClone.Status.Phase = v1alpha1.ClonePhaseVolumeProvisioning
-	clonePhaseTransitions.WithLabelValues(string(v1alpha1.ClonePhaseVolumeProvisioning)).Inc()
-	vmClone.Status.Message = "snapshots ready, provisioning volumes"
+	if r.MaxConcurrentProvisioning > 0 {
+		now := metav1.Now()
+		vmClone.Status.Phase = v1alpha1.ClonePhaseQueued
+		vmClone.Status.QueuedAt = &now
+		vmClone.Status.Message = "queued: waiting for a volume provisioning slot"
+	} else {
+		vmClone.Status.Phase = v1alpha1.ClonePhaseVolumeProvisioning
+		vmClone.Status.Message = "snapshots ready, provisioning volumes"
+	}
+	clonePhaseTransitions.WithLabelValues(string(vmClone.Status.Phase)).Inc()
 	if err := r.Client.Status().Update(ctx, vmClone); err != nil {
 		return ctrl.Result{}, err
 	}
 	return ctrl.Result{Requeue: true}, nil
+}
+
+// queuedRequeue is how often a Queued clone re-checks for a free slot.
+const queuedRequeue = 5 * time.Second
+
+// handleQueued admits the clone to VolumeProvisioning when a slot is free and it
+// is at the head of the FIFO queue. Otherwise it stays Queued with a message that
+// gives its position, so it does not look stuck.
+func (r *VirtualMachineCloneReconciler) handleQueued(ctx context.Context, vmClone *v1alpha1.VirtualMachineClone) (ctrl.Result, error) {
+	limit := r.MaxConcurrentProvisioning
+
+	r.admitMu.Lock()
+	defer r.admitMu.Unlock()
+
+	if limit > 0 {
+		position, inUse, err := r.queuePosition(ctx, vmClone, limit)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if position > 0 {
+			msg := fmt.Sprintf("queued: waiting for a volume provisioning slot (position %d, %d of %d slots in use)", position, inUse, limit)
+			if vmClone.Status.Message != msg {
+				vmClone.Status.Message = msg
+				if err := r.Client.Status().Update(ctx, vmClone); err != nil {
+					return ctrl.Result{}, err
+				}
+			}
+			return ctrl.Result{RequeueAfter: queuedRequeue}, nil
+		}
+	}
+
+	now := metav1.Now()
+	if vmClone.Status.QueuedAt != nil {
+		vmClone.Status.QueueWait = &metav1.Duration{Duration: now.Sub(vmClone.Status.QueuedAt.Time).Round(time.Second)}
+	}
+	vmClone.Status.Phase = v1alpha1.ClonePhaseVolumeProvisioning
+	vmClone.Status.Message = "snapshots ready, provisioning volumes"
+	if err := r.Client.Status().Update(ctx, vmClone); err != nil {
+		return ctrl.Result{}, err
+	}
+	clonePhaseTransitions.WithLabelValues(string(v1alpha1.ClonePhaseVolumeProvisioning)).Inc()
+	return ctrl.Result{Requeue: true}, nil
+}
+
+// queuePosition counts the clones that hold a volume provisioning slot and ranks
+// the Queued clones by (queuedAt, namespace, name). It returns 0 when vmClone may
+// be admitted now, else its 1-based position among the clones that must wait.
+// The caller must hold r.admitMu.
+//
+// A cache that has not yet seen a recent admission is safe: admission is strict
+// FIFO, so the admitted clone still sorts ahead of every clone that is waiting,
+// and it uses up a free slot whether the cache shows it Queued or provisioning.
+func (r *VirtualMachineCloneReconciler) queuePosition(ctx context.Context, vmClone *v1alpha1.VirtualMachineClone, limit int) (position, inUse int, err error) {
+	list := &v1alpha1.VirtualMachineCloneList{}
+	if err := r.Client.List(ctx, list); err != nil {
+		return 0, 0, fmt.Errorf("listing clones for queue admission: %w", err)
+	}
+	self := client.ObjectKeyFromObject(vmClone)
+
+	type entry struct {
+		at  time.Time
+		key types.NamespacedName
+	}
+	queueTime := func(c *v1alpha1.VirtualMachineClone) time.Time {
+		if c.Status.QueuedAt != nil {
+			return c.Status.QueuedAt.Time
+		}
+		return c.CreationTimestamp.Time
+	}
+	waiting := []entry{{at: queueTime(vmClone), key: self}}
+	for i := range list.Items {
+		c := &list.Items[i]
+		key := client.ObjectKeyFromObject(c)
+		if key == self || !c.DeletionTimestamp.IsZero() {
+			continue
+		}
+		switch c.Status.Phase {
+		case v1alpha1.ClonePhaseVolumeProvisioning:
+			inUse++
+		case v1alpha1.ClonePhaseQueued:
+			waiting = append(waiting, entry{at: queueTime(c), key: key})
+		}
+	}
+
+	sort.Slice(waiting, func(a, b int) bool {
+		if !waiting[a].at.Equal(waiting[b].at) {
+			return waiting[a].at.Before(waiting[b].at)
+		}
+		if waiting[a].key.Namespace != waiting[b].key.Namespace {
+			return waiting[a].key.Namespace < waiting[b].key.Namespace
+		}
+		return waiting[a].key.Name < waiting[b].key.Name
+	})
+	free := max(0, limit-inUse)
+	for rank, w := range waiting {
+		if w.key != self {
+			continue
+		}
+		if rank < free {
+			return 0, inUse, nil
+		}
+		return rank - free + 1, inUse, nil
+	}
+	return 0, inUse, nil // unreachable: self is always in waiting
+}
+
+// pendingVolumesSuffix names the volumes and PVCs that are not yet bound, so a
+// timeout during volume provisioning says which storage it waited for.
+func pendingVolumesSuffix(vmClone *v1alpha1.VirtualMachineClone) string {
+	if vmClone.Status.Phase != v1alpha1.ClonePhaseVolumeProvisioning {
+		return ""
+	}
+	var pending []string
+	for _, st := range vmClone.Status.VolumeStates {
+		if st.Phase == v1alpha1.CloneVolumePhasePVCBound || st.Phase == v1alpha1.CloneVolumePhaseComplete {
+			continue
+		}
+		p := "volume " + st.VolumeName
+		if st.PersistentVolumeClaimName != "" {
+			p += " (PVC " + st.PersistentVolumeClaimName + ")"
+		}
+		if st.Message != "" {
+			p += ": " + st.Message
+		}
+		pending = append(pending, p)
+	}
+	if len(pending) == 0 {
+		return ""
+	}
+	return "; still Pending: " + strings.Join(pending, ", ")
 }
 
 func (r *VirtualMachineCloneReconciler) handleVolumeProvisioning(ctx context.Context, vmClone *v1alpha1.VirtualMachineClone) (ctrl.Result, error) {
@@ -1065,7 +1232,13 @@ func (r *VirtualMachineCloneReconciler) resolveExpiry(ctx context.Context, vmClo
 // SetupWithManager sets up the controller with the Manager.
 func (r *VirtualMachineCloneReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	r.snapshotManager = clone.SnapshotManager{Client: r.Client}
-	r.volumeManager = clone.VolumeManager{Client: r.Client}
+	r.volumeManager = clone.VolumeManager{Client: r.Client, Timeouts: r.PVCTimeouts}
+
+	// The Pending-PVC check reads the provisioner's events on each clone PVC.
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &corev1.Event{},
+		clone.EventInvolvedObjectNameField, clone.IndexEventByInvolvedObjectName); err != nil {
+		return fmt.Errorf("indexing events by involvedObject.name: %w", err)
+	}
 
 	// Watch VMIs so the reconciler reacts immediately when VMs start/stop,
 	// allowing automatic egress gateway scaling.

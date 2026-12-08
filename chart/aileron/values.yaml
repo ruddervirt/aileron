@@ -91,6 +91,20 @@ grading:
   # FIFO order. 0 = unlimited (boot every VM immediately).
   maxConcurrent: 10
 
+# Clones: limits for restoring template snapshots into clone PVCs.
+clone:
+  # Maximum number of clones provisioning volumes at the same time, cluster-wide.
+  # A clone over the limit waits in the Queued phase (FIFO) and its wait does not
+  # count against spec.timeout. 0 = unlimited (no Queued phase).
+  maxConcurrentProvisioning: 10
+  # A clone PVC fails its clone if the CSI provisioner does not start on it
+  # (no "Provisioning" event) within this time after the PVC is created.
+  # Empty = the built-in default (10m).
+  pvcStartTimeout: "10m"
+  # A clone PVC fails its clone if it is not Bound within this time after the
+  # CSI provisioner started on it. Empty = the built-in default (10m).
+  pvcProvisionTimeout: "10m"
+
 serviceAccount:
   create: true
   name: aileron-controller-manager

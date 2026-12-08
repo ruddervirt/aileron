@@ -195,8 +195,9 @@ spec:
                 type: string
               timeout:
                 default: 15m
-                description: timeout is the maximum duration for the entire clone
-                  operation. Defaults to "15m".
+                description: |-
+                  timeout is the maximum duration for the entire clone operation. Defaults to "15m".
+                  Time spent in the Queued phase (waiting for a volume provisioning slot) is not counted.
                 type: string
               ttl:
                 description: |-
@@ -445,11 +446,23 @@ spec:
                 - Pending
                 - Validating
                 - SnapshotSelection
+                - Queued
                 - VolumeProvisioning
                 - Networking
                 - VMProvisioning
                 - Ready
                 - Failed
+                type: string
+              queueWait:
+                description: |-
+                  queueWait is how long the clone waited in the Queued phase. It is set when
+                  the clone leaves the queue and is excluded from spec.timeout.
+                type: string
+              queuedAt:
+                description: |-
+                  queuedAt is when the clone entered the Queued phase to wait for a volume
+                  provisioning slot. Unset when the clone was never queued.
+                format: date-time
                 type: string
               startTime:
                 description: startTime is when the clone started.
