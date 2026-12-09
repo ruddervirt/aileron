@@ -14,7 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
-const requestedCloneID = "ns-0123456789abcdef0123456789abcdef"
+const requestedCloneID = "ns-k8a3f9bx2c1mp4q"
 
 func specIDClone() *v1alpha1.VirtualMachineClone {
 	return &v1alpha1.VirtualMachineClone{

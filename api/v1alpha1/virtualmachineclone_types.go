@@ -80,8 +80,10 @@ type VirtualMachineCloneSpec struct {
 	// controller uses it as status.cloneID instead of generating one. The
 	// VirtualMachineNamespace of the same name must not exist, or must belong
 	// to this clone: if another resource owns it, the clone fails.
-	// Immutable once set.
-	// +kubebuilder:validation:Pattern=`^ns-[0-9a-f]{32}$`
+	// The format is "ns-" followed by a CUID2 of length 15: a lowercase letter,
+	// then 14 lowercase letters or digits (e.g. "ns-k8a3f9bx2c1mp4q"). This is
+	// the same format as a generated ID. Immutable once set.
+	// +kubebuilder:validation:Pattern=`^ns-[a-z][0-9a-z]{14}$`
 	// +optional
 	CloneID string `json:"cloneID,omitempty"`
 

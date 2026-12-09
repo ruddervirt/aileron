@@ -26,7 +26,7 @@ Jump to: [Shared concepts](#shared-concepts) · [Modules](#modules-virtualmachin
 Builds and clones get an ID when first processed, and resources they own are labeled and named with that ID:
 
 - A build's ID is `status.buildID`; its namespace defaults to `vm-{uid-hash}` (can be changed with `spec.namespace` or `spec.namespacePrefix`, default `"vm-"`).
-- A clone's ID is `status.cloneID`. It comes from `spec.cloneID` when you set it (see [Clone ID](#clone-id)). Its namespace defaults to `ns-{uid-hash}` (can be changed with `spec.namespace`/`spec.namespacePrefix`, default `"ns-"`).
+- A clone's ID is `status.cloneID`. If you set `spec.cloneID`, the ID comes from it (see [Clone ID](#clone-id)). Its namespace defaults to `ns-{uid-hash}` (can be changed with `spec.namespace`/`spec.namespacePrefix`, default `"ns-"`).
 
 All builds, clones and GradeRequests live in a single Kubernetes namespace (`ruddervirt-system` by default) and are isolated by label. Aileron has no access to VMs outside its own namespace. A ValidatingAdmissionPolicy refuses Aileron objects created in, or pointing at, any other namespace, including `spec.namespace` overrides.
 
@@ -503,11 +503,11 @@ spec:
 **Namespace Naming** — `spec.namespace` overrides the auto-generated clone namespace; `spec.namespacePrefix` (default `"ns-"`) affects the generated name's prefix (`ns-{uid-hash}`).
 
 <a id="clone-id"></a>
-**Clone ID** — `spec.cloneID` is optional. It sets a fixed ID for the clone instead of a generated ID. The controller copies it to `status.cloneID` and uses it as the prefix for the clone's resources.
-- The format is `ns-` followed by 32 lowercase hexadecimal characters, for example `ns-0123456789abcdef0123456789abcdef`. The API server refuses any other value.
+`spec.cloneID` is optional. It sets a fixed ID for the clone instead of a generated ID. The controller copies it to `status.cloneID` and uses it as the prefix for the clone's resources.
+- The format is `ns-` followed by a CUID2 of length 15: one lowercase letter, then 14 lowercase letters or digits. An example is `ns-k8a3f9bx2c1mp4q`. Generated IDs have the same format. The API server refuses any other value.
 - The field is immutable. You cannot add, change, or remove it after you create the clone.
 - The controller creates a `VirtualMachineNamespace` record with the same name. If that record already exists and this clone owns it, the controller continues. If another resource owns it, the clone goes to `Failed` with the message `VirtualMachineNamespace <id> is owned by another resource`, and `status.cloneID` stays empty.
-- If you create clones through stabilizer over NATS, set `clone_id` on the stabilizer command payload, not inside `clone_spec`. Stabilizer writes it to `spec.cloneID`. If you do not send `clone_id`, stabilizer derives an ID from the command ID.
+- If you create clones through stabilizer over NATS, set `clone_id` on the stabilizer command payload, not inside `clone_spec`. Stabilizer writes it to `spec.cloneID`. If you do not send `clone_id`, stabilizer leaves `spec.cloneID` empty, and the controller generates the ID.
 
 **Network Overrides** — omit `spec.network` to inherit the template's topology; declaring it changes the topology for this clone only.
 
@@ -598,7 +598,7 @@ Conditions: `TemplateValidated`, `SnapshotSelected`, `SnapshotsReady`, `VolumesR
 
 `status.queuedAt` records when the clone entered `Queued`. `status.queueWait` records how long it waited there. A clone goes straight from `SnapshotSelection` to `VolumeProvisioning` when the operator has no concurrency limit.
 
-Each `status.vmStatuses[]` entry has `name`, the cloned VM's name, and `shortName`, the VM name from the build spec. The controller shortens `name` when the clone ID prefix makes it too long. `shortName` is never shortened.
+Each `status.vmStatuses[]` entry has `name`, the cloned VM's name, and `shortName`, the VM name from the build spec. If the clone ID prefix makes `name` too long, the controller shortens it. `shortName` is never shortened.
 
 `status.ageAnchor` and `status.expiresAt` are resolved once in the `Pending` phase and then remain fixed — read them directly rather than recomputing TTL math from `spec.ttl` and `metadata.creationTimestamp`, as a `replacesCloneID` clone's `expiresAt` won't equal `creationTimestamp + ttl`.
 

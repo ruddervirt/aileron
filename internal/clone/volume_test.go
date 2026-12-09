@@ -1158,7 +1158,9 @@ func TestEnsureClonePVC_LegitBindReady(t *testing.T) {
 
 // A long VM name is shortened in status.vmStatuses[].name, and shortName keeps
 // the original build-spec name.
-func TestCheckVMsReady_ShortNameKeepsOriginalWhenTruncated(t *testing.T) {
+func TestCheckVMsReady_PreservesShortNameWhenFullNameIsShortened(t *testing.T) {
+	// An 18-character clone ID plus "-" and a 60-character VM name is 79
+	// characters, over the 63-character limit, so the full name is shortened.
 	long := strings.Repeat("a", 60)
 	template := makeTemplateVM("vm-build902", long, false)
 
@@ -1166,15 +1168,15 @@ func TestCheckVMsReady_ShortNameKeepsOriginalWhenTruncated(t *testing.T) {
 	_ = corev1.AddToScheme(scheme)
 	c := fake.NewClientBuilder().WithScheme(scheme).Build()
 
-	statuses, _, err := CheckVMsReady(context.Background(), c, []*unstructured.Unstructured{template}, "ns-clone8", "ruddervirt-system")
+	statuses, _, err := CheckVMsReady(context.Background(), c, []*unstructured.Unstructured{template}, "ns-k8a3f9bx2c1mp4q", "ruddervirt-system")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(statuses) != 1 {
 		t.Fatalf("got %d statuses, want 1", len(statuses))
 	}
-	full := "ns-clone8-" + long
-	if statuses[0].Name == full || statuses[0].Name != CloneVMName("ns-clone8", long) {
+	full := "ns-k8a3f9bx2c1mp4q-" + long
+	if statuses[0].Name == full || statuses[0].Name != CloneVMName("ns-k8a3f9bx2c1mp4q", long) {
 		t.Errorf("name = %q, want the shortened form of %q", statuses[0].Name, full)
 	}
 	if statuses[0].ShortName != long {
