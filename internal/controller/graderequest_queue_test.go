@@ -53,7 +53,7 @@ func offGradeRequest(name string, created time.Time) *v1alpha1.GradeRequest {
 			Namespace: gradeTargetNS,
 			VMs: []v1alpha1.GradeVM{{
 				Name:     name + "-vm",
-				Commands: []string{"echo hi"},
+				Commands: []string{testCommand},
 				User:     "u",
 				Password: "p",
 			}},
@@ -65,7 +65,7 @@ func offGradeRequest(name string, created time.Time) *v1alpha1.GradeRequest {
 // to resolve the grade method.
 func vmObject(name string) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{}
-	u.SetGroupVersionKind(schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine"})
+	u.SetGroupVersionKind(schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine})
 	u.SetNamespace(gradeTargetNS)
 	u.SetName(name)
 	u.SetLabels(map[string]string{"ruddervirt.io/os": "linux"})
@@ -105,7 +105,7 @@ func newGradeQueueReconciler(t *testing.T, grs ...*v1alpha1.GradeRequest) (*Grad
 
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{
-			gradeKubevirtVMGVR:  "VirtualMachineList",
+			gradeKubevirtVMGVR:  kindVirtualMachineList,
 			gradeKubevirtVMIGVR: "VirtualMachineInstanceList",
 		}, vmObjs...)
 
@@ -193,7 +193,7 @@ func TestGradeConcurrencyCapEnforced(t *testing.T) {
 	reconcileGrade(t, r, "grade-c")
 
 	booted, queued := 0, 0
-	for _, name := range []string{"grade-a", "grade-b", "grade-c"} {
+	for _, name := range []string{testGradeA, testGradeB, testGradeC} {
 		g := getGrade(t, r, name)
 		if vmBooted(g) {
 			booted++
@@ -350,14 +350,14 @@ func TestGradeUnlimitedSkipsGate(t *testing.T) {
 	cr := &countingReader{Reader: r.Reader}
 	r.Reader = cr
 
-	for _, name := range []string{"grade-a", "grade-b", "grade-c"} {
+	for _, name := range []string{testGradeA, testGradeB, testGradeC} {
 		reconcileGrade(t, r, name)
 	}
 
 	if len(*powered) != 3 {
 		t.Fatalf("powered on %d VMs, want 3 (all admitted when unlimited)", len(*powered))
 	}
-	for _, name := range []string{"grade-a", "grade-b", "grade-c"} {
+	for _, name := range []string{testGradeA, testGradeB, testGradeC} {
 		if vmQueued(getGrade(t, r, name)) {
 			t.Fatalf("%s should not be queued when unlimited", name)
 		}

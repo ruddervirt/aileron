@@ -25,7 +25,7 @@ func EnsureSubnet(ctx context.Context, c client.Client, subnetName, vpcName, nam
 	// Create the subnet if it doesn't exist.
 	existing := &unstructured.Unstructured{}
 	existing.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubeovn.io", Version: "v1", Kind: "Subnet",
+		Group: groupKubeOVN, Version: "v1", Kind: kindSubnet,
 	})
 	err := c.Get(ctx, types.NamespacedName{Name: subnetName}, existing)
 	if err == nil && existing.GetDeletionTimestamp() != nil {
@@ -82,13 +82,13 @@ func EnsureSubnet(ctx context.Context, c client.Client, subnetName, vpcName, nam
 
 		subnet := &unstructured.Unstructured{
 			Object: map[string]any{
-				"apiVersion": "kubeovn.io/v1",
-				"kind":       "Subnet",
-				"metadata": map[string]any{
-					"name":   subnetName,
-					"labels": labelsIface,
+				fieldAPIVersion: apiVersionKubeOVN,
+				fieldKind:       kindSubnet,
+				fieldMetadata: map[string]any{
+					fieldName:   subnetName,
+					fieldLabels: labelsIface,
 				},
-				"spec": subnetSpec,
+				fieldSpec: subnetSpec,
 			},
 		}
 
@@ -123,14 +123,14 @@ func EnsureNAD(ctx context.Context, c client.Client, nadName, namespace, provide
 
 	nad := &unstructured.Unstructured{
 		Object: map[string]any{
-			"apiVersion": "k8s.cni.cncf.io/v1",
-			"kind":       "NetworkAttachmentDefinition",
-			"metadata": map[string]any{
-				"name":      nadName,
+			fieldAPIVersion: "k8s.cni.cncf.io/v1",
+			fieldKind:       "NetworkAttachmentDefinition",
+			fieldMetadata: map[string]any{
+				fieldName:   nadName,
 				"namespace": namespace,
-				"labels":    labelsIface,
+				fieldLabels: labelsIface,
 			},
-			"spec": map[string]any{
+			fieldSpec: map[string]any{
 				"config": fmt.Sprintf(`{
   "cniVersion": "0.3.1",
   "type": "kube-ovn",
@@ -148,7 +148,7 @@ func EnsureNAD(ctx context.Context, c client.Client, nadName, namespace, provide
 func DeleteSubnet(ctx context.Context, c client.Client, name string) error {
 	subnet := &unstructured.Unstructured{}
 	subnet.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubeovn.io", Version: "v1", Kind: "Subnet",
+		Group: groupKubeOVN, Version: "v1", Kind: kindSubnet,
 	})
 	subnet.SetName(name)
 
@@ -164,7 +164,7 @@ func DeleteSubnet(ctx context.Context, c client.Client, name string) error {
 func CleanupOrphanedIPs(ctx context.Context, c client.Client, buildID string) error {
 	ipList := &unstructured.UnstructuredList{}
 	ipList.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubeovn.io", Version: "v1", Kind: "IP",
+		Group: groupKubeOVN, Version: "v1", Kind: "IP",
 	})
 	// KubeOVN IPs don't have our labels, but their names contain the buildID.
 	// List all and filter by buildID prefix.
@@ -271,7 +271,7 @@ func SubnetDNSServers(cidr, dns string, internetEnabled bool) []string {
 func IsSubnetReady(ctx context.Context, c client.Client, name string) (bool, error) {
 	subnet := &unstructured.Unstructured{}
 	subnet.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubeovn.io", Version: "v1", Kind: "Subnet",
+		Group: groupKubeOVN, Version: "v1", Kind: kindSubnet,
 	})
 	err := c.Get(ctx, types.NamespacedName{Name: name}, subnet)
 	if err != nil {

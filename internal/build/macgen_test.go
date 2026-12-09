@@ -15,10 +15,10 @@ func TestMaterializeMACs_AssignsMissingMACs(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			VMs: []v1alpha1.BuildVM{{
-				Name: "builder",
+				Name: testVMBuilder,
 				NICs: []v1alpha1.VMNIC{
-					{Name: "nic0", Subnet: "s"},
-					{Name: "nic1", Subnet: "s"},
+					{Name: testNIC0, Subnet: "s"},
+					{Name: testNIC1, Subnet: "s"},
 				},
 			}},
 		},
@@ -43,10 +43,10 @@ func TestMaterializeMACs_PreservesUserSuppliedMACs(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			VMs: []v1alpha1.BuildVM{{
-				Name: "builder",
+				Name: testVMBuilder,
 				NICs: []v1alpha1.VMNIC{
-					{Name: "nic0", Subnet: "s", MAC: userMAC},
-					{Name: "nic1", Subnet: "s"},
+					{Name: testNIC0, Subnet: "s", MAC: userMAC},
+					{Name: testNIC1, Subnet: "s"},
 				},
 			}},
 		},
@@ -66,8 +66,8 @@ func TestMaterializeMACs_Idempotent(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			VMs: []v1alpha1.BuildVM{{
-				Name: "builder",
-				NICs: []v1alpha1.VMNIC{{Name: "nic0", Subnet: "s"}},
+				Name: testVMBuilder,
+				NICs: []v1alpha1.VMNIC{{Name: testNIC0, Subnet: "s"}},
 			}},
 		},
 	}
@@ -89,8 +89,8 @@ func TestMaterializeMACs_NoChangeWhenAllMACsPresent(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			VMs: []v1alpha1.BuildVM{{
-				Name: "builder",
-				NICs: []v1alpha1.VMNIC{{Name: "nic0", Subnet: "s", MAC: "52:54:00:00:00:01"}},
+				Name: testVMBuilder,
+				NICs: []v1alpha1.VMNIC{{Name: testNIC0, Subnet: "s", MAC: testMAC01}},
 			}},
 		},
 	}
@@ -103,12 +103,12 @@ func TestMaterializeMACs_CoversBuildOverrides(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			VMs: []v1alpha1.BuildVM{{
-				Name: "builder",
-				NICs: []v1alpha1.VMNIC{{Name: "nic0", Subnet: "s"}},
+				Name: testVMBuilder,
+				NICs: []v1alpha1.VMNIC{{Name: testNIC0, Subnet: "s"}},
 			}},
 			BuildOverrides: &v1alpha1.BuildOverrides{
 				VMs: []v1alpha1.BuildVMOverride{{
-					Name: "builder",
+					Name: testVMBuilder,
 					NICs: []v1alpha1.VMNIC{{Name: "prov", Subnet: "prov"}},
 				}},
 			},

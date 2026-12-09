@@ -40,7 +40,7 @@ func DownloadURL(ctx context.Context, rawURL string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse url: %w", err)
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
+	if u.Scheme != schemeHTTP && u.Scheme != "https" {
 		return nil, fmt.Errorf("scheme %q not allowed; only http/https", u.Scheme)
 	}
 	host := u.Hostname()

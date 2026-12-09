@@ -16,10 +16,10 @@ import (
 
 func provisioningClone() *v1alpha1.VirtualMachineClone {
 	return &v1alpha1.VirtualMachineClone{
-		ObjectMeta: metav1.ObjectMeta{Name: "clone-a", Namespace: "tenant"},
+		ObjectMeta: metav1.ObjectMeta{Name: testCloneA, Namespace: testTenantNS},
 		Status: v1alpha1.VirtualMachineCloneStatus{
 			Phase:          v1alpha1.ClonePhaseVolumeProvisioning,
-			CloneID:        "ns-abc",
+			CloneID:        testCloneNS,
 			CloneNamespace: OperatorNamespace(),
 			VolumeStates:   []v1alpha1.CloneVolumeStatus{{VolumeName: "root"}},
 		},
@@ -62,13 +62,13 @@ func TestVolumeProvisioning_RecreatesMissingVMNS(t *testing.T) {
 	}
 
 	got := &v1alpha1.VirtualMachineNamespace{}
-	if err := c.Get(context.Background(), types.NamespacedName{Name: "ns-abc", Namespace: OperatorNamespace()}, got); err != nil {
+	if err := c.Get(context.Background(), types.NamespacedName{Name: testCloneNS, Namespace: OperatorNamespace()}, got); err != nil {
 		t.Fatalf("VirtualMachineNamespace was not recreated: %v", err)
 	}
-	if ref := got.Spec.OwnerRef; ref == nil || ref.Kind != "VirtualMachineClone" || ref.Name != "clone-a" || ref.Namespace != "tenant" {
+	if ref := got.Spec.OwnerRef; ref == nil || ref.Kind != cloneOwnerKind || ref.Name != testCloneA || ref.Namespace != testTenantNS {
 		t.Errorf("recreated VirtualMachineNamespace has wrong ownerRef: %+v", got.Spec.OwnerRef)
 	}
-	if got.Labels[cloneLabel] != "ns-abc" {
+	if got.Labels[cloneLabel] != testCloneNS {
 		t.Errorf("recreated VirtualMachineNamespace missing clone label: %v", got.Labels)
 	}
 	assertNoClonePVCs(t, c)

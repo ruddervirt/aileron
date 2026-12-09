@@ -47,17 +47,17 @@ func TestCPUCores(t *testing.T) {
 
 func buildForInvisibleTest(invisible bool) *v1alpha1.VirtualMachineBuild {
 	return &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "invistest", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: "invistest", Namespace: capNS},
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			VMs: []v1alpha1.BuildVM{{
-				Name:      "webserver",
+				Name:      testWebserver,
 				Source:    v1alpha1.BuildSource{Blank: true},
 				Invisible: invisible,
 			}},
 		},
 		Status: v1alpha1.VirtualMachineBuildStatus{
-			BuildID:        "vm-test1",
-			BuildNamespace: "ruddervirt-system",
+			BuildID:        testBuildID1,
+			BuildNamespace: capNS,
 		},
 	}
 }
@@ -91,9 +91,9 @@ func TestBuildVMOmitsInvisibleAnnotationWhenFalse(t *testing.T) {
 // rootdisk clone is still copying.
 func synchronizedFalseCondition(msg string, lastTransitionTime *time.Time) map[string]any {
 	cond := map[string]any{
-		"type":    "Synchronized",
-		"status":  "False",
-		"message": msg,
+		fieldType:    vmConditionSynchronized,
+		fieldStatus:  conditionStatusFalse,
+		fieldMessage: msg,
 	}
 	if lastTransitionTime != nil {
 		cond["lastTransitionTime"] = lastTransitionTime.Format(time.RFC3339)
@@ -104,8 +104,8 @@ func synchronizedFalseCondition(msg string, lastTransitionTime *time.Time) map[s
 func TestSyncFailureFromConditions_RecentTransitionReturnsThatTime(t *testing.T) {
 	since := time.Now().Add(-30 * time.Second)
 	obj := map[string]any{
-		"status": map[string]any{
-			"conditions": []any{synchronizedFalseCondition("PVC pending", &since)},
+		fieldStatus: map[string]any{
+			fieldConditions: []any{synchronizedFalseCondition("PVC pending", &since)},
 		},
 	}
 	state, msg, got := syncFailureFromConditions(obj, "VMI")
@@ -123,8 +123,8 @@ func TestSyncFailureFromConditions_RecentTransitionReturnsThatTime(t *testing.T)
 
 func TestSyncFailureFromConditions_MissingTimestampDefaultsToNow(t *testing.T) {
 	obj := map[string]any{
-		"status": map[string]any{
-			"conditions": []any{synchronizedFalseCondition("PVC pending", nil)},
+		fieldStatus: map[string]any{
+			fieldConditions: []any{synchronizedFalseCondition("PVC pending", nil)},
 		},
 	}
 	before := time.Now()
@@ -139,12 +139,12 @@ func TestSyncFailureFromConditions_MissingTimestampDefaultsToNow(t *testing.T) {
 }
 
 func TestSyncFailureFromConditions_NotFailedWhenTrueOrEmptyMessage(t *testing.T) {
-	trueCond := map[string]any{"type": "Synchronized", "status": "True", "message": ""}
-	emptyMsgCond := map[string]any{"type": "Synchronized", "status": "False", "message": ""}
+	trueCond := map[string]any{fieldType: vmConditionSynchronized, fieldStatus: conditionStatusTrue, fieldMessage: ""}
+	emptyMsgCond := map[string]any{fieldType: vmConditionSynchronized, fieldStatus: conditionStatusFalse, fieldMessage: ""}
 	for name, obj := range map[string]map[string]any{
-		"status-true":   {"status": map[string]any{"conditions": []any{trueCond}}},
-		"empty-message": {"status": map[string]any{"conditions": []any{emptyMsgCond}}},
-		"no-conditions": {"status": map[string]any{}},
+		"status-true":   {fieldStatus: map[string]any{fieldConditions: []any{trueCond}}},
+		"empty-message": {fieldStatus: map[string]any{fieldConditions: []any{emptyMsgCond}}},
+		"no-conditions": {fieldStatus: map[string]any{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			state, msg, since := syncFailureFromConditions(obj, "VMI")
@@ -155,7 +155,7 @@ func TestSyncFailureFromConditions_NotFailedWhenTrueOrEmptyMessage(t *testing.T)
 	}
 }
 
-var vmiGVK = schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineInstance"}
+var vmiGVK = schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachineInstance}
 
 // vmiScheme extends vmScheme (defined in template_test.go) with the
 // VirtualMachineInstance kind, since checkVMI fetches both.
@@ -216,10 +216,10 @@ func TestCheckVMI_SynchronizedFalseBeyondGracePeriod_Fails(t *testing.T) {
 // that window left its efivars PVC unowned and orphaned forever.
 func TestHandleVM_OwnsEFIVarsPVCOnExistingVM(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld", Namespace: "vm-bld"},
-		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "bld"},
+		ObjectMeta: metav1.ObjectMeta{Name: capBuildID, Namespace: testVMNamespace},
+		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: capBuildID},
 	}
-	vmSpec := &v1alpha1.BuildVM{Name: "webserver", EFIFirmware: &v1alpha1.EFIFirmware{}}
+	vmSpec := &v1alpha1.BuildVM{Name: testWebserver, EFIFirmware: &v1alpha1.EFIFirmware{}}
 	vmStatus := &v1alpha1.VMBuildStatus{}
 
 	vmName := BuildNameForBuildVM(BuildID(build), vmSpec.Name)
@@ -232,7 +232,7 @@ func TestHandleVM_OwnsEFIVarsPVCOnExistingVM(t *testing.T) {
 	pvcName := efiPVCName(BuildID(build), vmSpec.Name)
 	pvc := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{
-			Name: pvcName, Namespace: "vm-bld",
+			Name: pvcName, Namespace: testVMNamespace,
 			// Pre-marked populated so IsEFIFirmwareReady short-circuits true without
 			// needing a completed copy Job in this test's fixtures.
 			Annotations: map[string]string{"aileron.ruddervirt.io/efi-populated": valueTrue},
@@ -247,7 +247,7 @@ func TestHandleVM_OwnsEFIVarsPVCOnExistingVM(t *testing.T) {
 	}
 
 	got := &corev1.PersistentVolumeClaim{}
-	if err := cl.Get(context.Background(), types.NamespacedName{Name: pvcName, Namespace: "vm-bld"}, got); err != nil {
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: pvcName, Namespace: testVMNamespace}, got); err != nil {
 		t.Fatal(err)
 	}
 	if len(got.OwnerReferences) != 1 || got.OwnerReferences[0].UID != testVMUID {
@@ -261,10 +261,10 @@ func TestHandleVM_OwnsEFIVarsPVCOnExistingVM(t *testing.T) {
 // permanently fail over a missed metadata patch instead of retrying next reconcile.
 func TestHandleVM_EFIOwnershipFailureDoesNotFailVM(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld", Namespace: "vm-bld"},
-		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "bld"},
+		ObjectMeta: metav1.ObjectMeta{Name: capBuildID, Namespace: testVMNamespace},
+		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: capBuildID},
 	}
-	vmSpec := &v1alpha1.BuildVM{Name: "webserver", EFIFirmware: &v1alpha1.EFIFirmware{}}
+	vmSpec := &v1alpha1.BuildVM{Name: testWebserver, EFIFirmware: &v1alpha1.EFIFirmware{}}
 	vmStatus := &v1alpha1.VMBuildStatus{}
 
 	vmName := BuildNameForBuildVM(BuildID(build), vmSpec.Name)
@@ -277,7 +277,7 @@ func TestHandleVM_EFIOwnershipFailureDoesNotFailVM(t *testing.T) {
 	pvcName := efiPVCName(BuildID(build), vmSpec.Name)
 	pvc := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{
-			Name: pvcName, Namespace: "vm-bld",
+			Name: pvcName, Namespace: testVMNamespace,
 			Annotations: map[string]string{"aileron.ruddervirt.io/efi-populated": valueTrue},
 		},
 	}

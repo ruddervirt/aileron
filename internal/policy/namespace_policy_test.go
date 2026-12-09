@@ -76,15 +76,15 @@ func obj(kind, ns string, spec map[string]any) *unstructured.Unstructured {
 
 func gradeRequest(ns, target string) *unstructured.Unstructured {
 	return obj("GradeRequest", ns, map[string]any{
-		"namespace": target,
-		"vms":       []any{map[string]any{"name": "vm1", "commands": []any{"true"}, "user": "u", "password": "p"}},
+		fieldNamespace: target,
+		"vms":          []any{map[string]any{fieldName: "vm1", "commands": []any{"true"}, "user": "u", "password": "p"}},
 	})
 }
 
 func build(ns string, source map[string]any) *unstructured.Unstructured {
 	return obj("VirtualMachineBuild", ns, map[string]any{
 		"vms": []any{map[string]any{
-			"name":      "vm1",
+			fieldName:   "vm1",
 			"source":    source,
 			"resources": map[string]any{"cpu": "1", "memory": "1Gi"},
 		}},
@@ -149,14 +149,14 @@ func TestNamespaceScopePolicy(t *testing.T) {
 		{"grade request in foreign namespace", gradeRequest(foreignNS, operatorNS), "must be created in namespace " + operatorNS},
 		{"grade request targeting foreign namespace", gradeRequest(operatorNS, foreignNS), "GradeRequest spec.namespace must be " + operatorNS},
 		{"grade request in operator namespace", gradeRequest(operatorNS, operatorNS), ""},
-		{"clone in foreign namespace", obj("VirtualMachineClone", foreignNS, map[string]any{"templateName": "t"}), "must be created in namespace"},
-		{"clone with foreign namespace override", obj("VirtualMachineClone", operatorNS, map[string]any{"templateName": "t", "namespace": foreignNS}), "spec.namespace must be empty or " + operatorNS},
-		{"clone in operator namespace", obj("VirtualMachineClone", operatorNS, map[string]any{"templateName": "t"}), ""},
-		{"vmns in foreign namespace", obj("VirtualMachineNamespace", foreignNS, map[string]any{"namespace": operatorNS}), "must be created in namespace"},
-		{"build in foreign namespace", build(foreignNS, map[string]any{"buildRef": map[string]any{"name": "p"}}), "must be created in namespace"},
-		{"build with foreign buildRef", build(operatorNS, map[string]any{"buildRef": map[string]any{"name": "p", "namespace": foreignNS}}), "buildRef.namespace and sourcePvc.namespace must be " + operatorNS},
-		{"build with foreign sourcePvc", build(operatorNS, map[string]any{"sourcePvc": map[string]any{"name": "p", "namespace": foreignNS}}), "buildRef.namespace and sourcePvc.namespace must be " + operatorNS},
-		{"build in operator namespace", build(operatorNS, map[string]any{"buildRef": map[string]any{"name": "p", "namespace": operatorNS}}), ""},
+		{"clone in foreign namespace", obj("VirtualMachineClone", foreignNS, map[string]any{fieldTemplateName: "t"}), testNamespaceErr},
+		{"clone with foreign namespace override", obj("VirtualMachineClone", operatorNS, map[string]any{fieldTemplateName: "t", fieldNamespace: foreignNS}), "spec.namespace must be empty or " + operatorNS},
+		{"clone in operator namespace", obj("VirtualMachineClone", operatorNS, map[string]any{fieldTemplateName: "t"}), ""},
+		{"vmns in foreign namespace", obj("VirtualMachineNamespace", foreignNS, map[string]any{fieldNamespace: operatorNS}), testNamespaceErr},
+		{"build in foreign namespace", build(foreignNS, map[string]any{fieldBuildRef: map[string]any{fieldName: "p"}}), testNamespaceErr},
+		{"build with foreign buildRef", build(operatorNS, map[string]any{fieldBuildRef: map[string]any{fieldName: "p", fieldNamespace: foreignNS}}), "buildRef.namespace and sourcePvc.namespace must be " + operatorNS},
+		{"build with foreign sourcePvc", build(operatorNS, map[string]any{"sourcePvc": map[string]any{fieldName: "p", fieldNamespace: foreignNS}}), "buildRef.namespace and sourcePvc.namespace must be " + operatorNS},
+		{"build in operator namespace", build(operatorNS, map[string]any{fieldBuildRef: map[string]any{fieldName: "p", fieldNamespace: operatorNS}}), ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

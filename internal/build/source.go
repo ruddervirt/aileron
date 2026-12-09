@@ -123,9 +123,9 @@ func (s *SourceImporter) HandleVM(ctx context.Context, build *v1alpha1.VirtualMa
 		var diskSource map[string]any
 		if pd, ok := resolved.parentDataDisks[d.Name]; ok {
 			diskSource = map[string]any{
-				"pvc": map[string]any{
-					"name":      pd.pvcName,
-					"namespace": pd.pvcNamespace,
+				fieldPVC: map[string]any{
+					fieldName:      pd.pvcName,
+					fieldNamespace: pd.pvcNamespace,
 				},
 			}
 			if pd.sourceSize != nil {
@@ -137,22 +137,22 @@ func (s *SourceImporter) HandleVM(ctx context.Context, build *v1alpha1.VirtualMa
 				}
 			}
 		} else {
-			diskSource = map[string]any{"blank": map[string]any{}}
+			diskSource = map[string]any{dvSourceBlank: map[string]any{}}
 		}
 
 		extraSpec := map[string]any{
-			"source": diskSource,
-			"storage": map[string]any{
-				"resources": map[string]any{
-					"requests": map[string]any{
-						"storage": diskSize.String(),
+			fieldSource: diskSource,
+			fieldStorage: map[string]any{
+				fieldResources: map[string]any{
+					fieldRequests: map[string]any{
+						fieldStorage: diskSize.String(),
 					},
 				},
-				"volumeMode": "Filesystem",
+				fieldVolumeMode: volumeModeFilesystem,
 			},
 		}
 		if d.StorageClass != nil {
-			extraSpec["storage"].(map[string]any)["storageClassName"] = *d.StorageClass
+			extraSpec[fieldStorage].(map[string]any)["storageClassName"] = *d.StorageClass
 		}
 		if err := unstructured.SetNestedField(extraDV.Object, extraSpec, "spec"); err != nil {
 			return v1alpha1.VMPhaseFailed, fmt.Errorf("building extra disk DV: %w", err)
@@ -228,31 +228,31 @@ func (s *SourceImporter) ensureCacheDV(ctx context.Context, vmSpec *v1alpha1.Bui
 	dv.SetName(name)
 	dv.SetNamespace(namespace)
 	dv.SetLabels(map[string]string{
-		"ruddervirt.io/source-cache": "true",
+		"ruddervirt.io/source-cache": valueTrue,
 	})
 	dv.SetAnnotations(map[string]string{
 		"ruddervirt.io/source-last-used": now,
 	})
 
 	spec := map[string]any{
-		"storage": map[string]any{
-			"resources": map[string]any{
-				"requests": map[string]any{
-					"storage": diskSize.String(),
+		fieldStorage: map[string]any{
+			fieldResources: map[string]any{
+				fieldRequests: map[string]any{
+					fieldStorage: diskSize.String(),
 				},
 			},
-			"volumeMode": "Filesystem",
+			fieldVolumeMode: volumeModeFilesystem,
 		},
 	}
 
 	switch {
 	case src.url != "":
-		spec["source"] = map[string]any{
-			"http": map[string]any{"url": src.url},
+		spec[fieldSource] = map[string]any{
+			schemeHTTP: map[string]any{fieldURL: src.url},
 		}
 	case src.containerDisk != "":
-		spec["source"] = map[string]any{
-			"registry": map[string]any{"url": "docker://" + src.containerDisk},
+		spec[fieldSource] = map[string]any{
+			"registry": map[string]any{fieldURL: "docker://" + src.containerDisk},
 		}
 	}
 
@@ -286,12 +286,12 @@ func (s *SourceImporter) CleanupExpiredSourceCaches(ctx context.Context, namespa
 	logger := logf.FromContext(ctx)
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "cdi.kubevirt.io", Version: "v1beta1", Kind: "DataVolumeList",
+		Group: groupCDI, Version: versionCDI, Kind: kindDataVolumeList,
 	})
 
 	if err := s.Client.List(ctx, list,
 		client.InNamespace(namespace),
-		client.MatchingLabels{"ruddervirt.io/source-cache": "true"},
+		client.MatchingLabels{"ruddervirt.io/source-cache": valueTrue},
 	); err != nil {
 		return fmt.Errorf("listing cached sources: %w", err)
 	}
@@ -526,7 +526,7 @@ func (s *SourceImporter) buildDataVolume(build *v1alpha1.VirtualMachineBuild, vm
 
 	dv := &unstructured.Unstructured{}
 	dv.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "cdi.kubevirt.io", Version: "v1beta1", Kind: "DataVolume",
+		Group: groupCDI, Version: versionCDI, Kind: kindDataVolume,
 	})
 	dv.SetName(name)
 	dv.SetNamespace(namespace)
@@ -538,39 +538,39 @@ func (s *SourceImporter) buildDataVolume(build *v1alpha1.VirtualMachineBuild, vm
 	})
 
 	spec := map[string]any{
-		"storage": map[string]any{
-			"resources": map[string]any{
-				"requests": map[string]any{
-					"storage": diskSize.String(),
+		fieldStorage: map[string]any{
+			fieldResources: map[string]any{
+				fieldRequests: map[string]any{
+					fieldStorage: diskSize.String(),
 				},
 			},
-			"volumeMode": "Filesystem",
+			fieldVolumeMode: volumeModeFilesystem,
 		},
 	}
 
 	if bootDisk.StorageClass != nil {
-		spec["storage"].(map[string]any)["storageClassName"] = *bootDisk.StorageClass
+		spec[fieldStorage].(map[string]any)["storageClassName"] = *bootDisk.StorageClass
 	}
 
 	switch {
 	case src.url != "":
-		spec["source"] = map[string]any{
-			"http": map[string]any{"url": src.url},
+		spec[fieldSource] = map[string]any{
+			schemeHTTP: map[string]any{fieldURL: src.url},
 		}
 	case src.pvcName != "":
-		spec["source"] = map[string]any{
-			"pvc": map[string]any{
-				"name":      src.pvcName,
-				"namespace": src.pvcNamespace,
+		spec[fieldSource] = map[string]any{
+			fieldPVC: map[string]any{
+				fieldName:      src.pvcName,
+				fieldNamespace: src.pvcNamespace,
 			},
 		}
 	case src.containerDisk != "":
-		spec["source"] = map[string]any{
-			"registry": map[string]any{"url": "docker://" + src.containerDisk},
+		spec[fieldSource] = map[string]any{
+			"registry": map[string]any{fieldURL: "docker://" + src.containerDisk},
 		}
 	case src.blank:
-		spec["source"] = map[string]any{
-			"blank": map[string]any{},
+		spec[fieldSource] = map[string]any{
+			dvSourceBlank: map[string]any{},
 		}
 	default:
 		return nil, fmt.Errorf("VM %s: resolved source has no type", vmSpec.Name)

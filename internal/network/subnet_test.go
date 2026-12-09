@@ -47,7 +47,7 @@ func createdSubnetDHCPOptions(t *testing.T, spec SubnetSpec, internet bool) stri
 // truncated the value to "{8.8.8.8" and OVN then served no DHCP offer at all.
 func TestEnsureSubnet_MultiDNSUsesSemicolons(t *testing.T) {
 	// internet=true -> SubnetDNS returns "8.8.8.8,1.1.1.1".
-	opts := createdSubnetDHCPOptions(t, SubnetSpec{CIDR: "10.0.1.0/24", DHCP: true}, true)
+	opts := createdSubnetDHCPOptions(t, SubnetSpec{CIDR: testSubnetCIDR, DHCP: true}, true)
 	want := "dns_server={8.8.8.8;1.1.1.1}"
 	if opts != want {
 		t.Errorf("dhcpV4Options = %q, want %q", opts, want)
@@ -55,7 +55,7 @@ func TestEnsureSubnet_MultiDNSUsesSemicolons(t *testing.T) {
 }
 
 func TestEnsureSubnet_ExplicitMultiDNSConverted(t *testing.T) {
-	opts := createdSubnetDHCPOptions(t, SubnetSpec{CIDR: "10.0.1.0/24", DHCP: true, DNS: "9.9.9.9,1.0.0.1"}, false)
+	opts := createdSubnetDHCPOptions(t, SubnetSpec{CIDR: testSubnetCIDR, DHCP: true, DNS: "9.9.9.9,1.0.0.1"}, false)
 	want := "dns_server={9.9.9.9;1.0.0.1}"
 	if opts != want {
 		t.Errorf("dhcpV4Options = %q, want %q", opts, want)
@@ -64,7 +64,7 @@ func TestEnsureSubnet_ExplicitMultiDNSConverted(t *testing.T) {
 
 func TestEnsureSubnet_SingleDNSUnchanged(t *testing.T) {
 	// internet=false, no explicit DNS -> SubnetDNS returns the gateway IP (no comma).
-	opts := createdSubnetDHCPOptions(t, SubnetSpec{CIDR: "10.0.1.0/24", DHCP: true}, false)
+	opts := createdSubnetDHCPOptions(t, SubnetSpec{CIDR: testSubnetCIDR, DHCP: true}, false)
 	want := "dns_server={10.0.1.1}"
 	if opts != want {
 		t.Errorf("dhcpV4Options = %q, want %q", opts, want)
@@ -121,7 +121,7 @@ func TestEnsureSubnet_UnmanagedRelocatesGateway(t *testing.T) {
 }
 
 func TestEnsureSubnet_ManagedKeepsDefaultGateway(t *testing.T) {
-	m := createdSubnetSpec(t, SubnetSpec{CIDR: "10.0.1.0/24", DHCP: true}, false)
+	m := createdSubnetSpec(t, SubnetSpec{CIDR: testSubnetCIDR, DHCP: true}, false)
 	if gw, present := m["gateway"]; present {
 		t.Errorf("gateway = %v, want unset (KubeOVN default first-usable)", gw)
 	}

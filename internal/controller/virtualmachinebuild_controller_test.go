@@ -29,7 +29,7 @@ var _ = Describe("VirtualMachineBuild Controller", func() {
 
 		typeNamespacedName := types.NamespacedName{
 			Name:      resourceName,
-			Namespace: "default", // TODO(user):Modify as needed
+			Namespace: testDefaultName,
 		}
 		virtualmachinebuild := &aileroniov1alpha1.VirtualMachineBuild{}
 
@@ -40,14 +40,14 @@ var _ = Describe("VirtualMachineBuild Controller", func() {
 				resource := &aileroniov1alpha1.VirtualMachineBuild{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      resourceName,
-						Namespace: "default",
+						Namespace: testDefaultName,
 					},
 					Spec: aileroniov1alpha1.VirtualMachineBuildSpec{
 						VMs: []aileroniov1alpha1.BuildVM{
 							{
 								Name: "test-vm",
 								Source: aileroniov1alpha1.BuildSource{
-									ContainerDisk: "quay.io/containerdisks/ubuntu:22.04",
+									ContainerDisk: testImage,
 								},
 							},
 						},
@@ -111,7 +111,7 @@ var _ = Describe("importer pod cleanup", func() {
 		It("matches an importer pod owned by one of the build's PVCs", func() {
 			p := newPod("importer-something")
 			p.SetOwnerReferences([]metav1.OwnerReference{{
-				Kind: "PersistentVolumeClaim", UID: types.UID(buildUID),
+				Kind: kindPersistentVolumeClaim, UID: types.UID(buildUID),
 			}})
 			Expect(importerPodBelongsToBuild(p, pvcNames, pvcUIDs)).To(BeTrue())
 		})
@@ -221,14 +221,14 @@ func buildWithNICs(subnets []aileroniov1alpha1.Subnet, nics []aileroniov1alpha1.
 	return &aileroniov1alpha1.VirtualMachineBuild{
 		Spec: aileroniov1alpha1.VirtualMachineBuildSpec{
 			Network: &aileroniov1alpha1.Network{
-				VPCs:    []aileroniov1alpha1.VPC{{Name: "default"}},
+				VPCs:    []aileroniov1alpha1.VPC{{Name: testDefaultName}},
 				Subnets: subnets,
 			},
 			VMs: []aileroniov1alpha1.BuildVM{
 				{
 					Name: "dc",
 					Source: aileroniov1alpha1.BuildSource{
-						ContainerDisk: "quay.io/containerdisks/ubuntu:22.04",
+						ContainerDisk: testImage,
 					},
 					NICs: nics,
 				},
@@ -245,8 +245,8 @@ var _ = Describe("pendingHandler network validation", func() {
 		// 10.0.99.0/24, but IP 10.0.1.10 was injected — kube-ovn rejects
 		// with AddressOutOfRange and the launcher pod hangs in Init:0/1.
 		build := buildWithNICs(
-			[]aileroniov1alpha1.Subnet{{Name: "mgmt", VPC: "default", CIDR: "10.0.99.0/24"}},
-			[]aileroniov1alpha1.VMNIC{{Name: "eth0", Subnet: "mgmt", IP: "10.0.1.10"}},
+			[]aileroniov1alpha1.Subnet{{Name: testSubnetMgmt, VPC: testDefaultName, CIDR: testSubnetCIDR99}},
+			[]aileroniov1alpha1.VMNIC{{Name: defaultInterfaceName, Subnet: testSubnetMgmt, IP: "10.0.1.10"}},
 		)
 		h := &pendingHandler{client: k8sClient}
 
@@ -258,8 +258,8 @@ var _ = Describe("pendingHandler network validation", func() {
 
 	It("accepts a NIC IP that is inside its subnet CIDR", func() {
 		build := buildWithNICs(
-			[]aileroniov1alpha1.Subnet{{Name: "mgmt", VPC: "default", CIDR: "10.0.99.0/24"}},
-			[]aileroniov1alpha1.VMNIC{{Name: "eth0", Subnet: "mgmt", IP: "10.0.99.10"}},
+			[]aileroniov1alpha1.Subnet{{Name: testSubnetMgmt, VPC: testDefaultName, CIDR: testSubnetCIDR99}},
+			[]aileroniov1alpha1.VMNIC{{Name: defaultInterfaceName, Subnet: testSubnetMgmt, IP: "10.0.99.10"}},
 		)
 		h := &pendingHandler{client: k8sClient}
 
@@ -271,8 +271,8 @@ var _ = Describe("pendingHandler network validation", func() {
 
 	It("accepts a NIC with no static IP (DHCP)", func() {
 		build := buildWithNICs(
-			[]aileroniov1alpha1.Subnet{{Name: "mgmt", VPC: "default", CIDR: "10.0.99.0/24"}},
-			[]aileroniov1alpha1.VMNIC{{Name: "eth0", Subnet: "mgmt"}},
+			[]aileroniov1alpha1.Subnet{{Name: testSubnetMgmt, VPC: testDefaultName, CIDR: testSubnetCIDR99}},
+			[]aileroniov1alpha1.VMNIC{{Name: defaultInterfaceName, Subnet: testSubnetMgmt}},
 		)
 		h := &pendingHandler{client: k8sClient}
 
@@ -287,7 +287,7 @@ var _ = Describe("pendingHandler network validation", func() {
 		// The DC's NIC has a static IP reservation inside the CIDR.
 		build := buildWithNICs(
 			[]aileroniov1alpha1.Subnet{{
-				Name: "lab", VPC: "default", CIDR: "10.0.1.0/24", Unmanaged: true,
+				Name: "lab", VPC: testDefaultName, CIDR: testSubnetCIDR, Unmanaged: true,
 			}},
 			[]aileroniov1alpha1.VMNIC{{Name: "eth1", Subnet: "lab", IP: "10.0.1.10"}},
 		)
@@ -304,9 +304,9 @@ var _ = Describe("pendingHandler network validation", func() {
 		// the guest gateway owns DHCP/DNS, so a dns value is a config mistake.
 		build := buildWithNICs(
 			[]aileroniov1alpha1.Subnet{{
-				Name: "lan", VPC: "default", CIDR: "192.168.1.0/24", Unmanaged: true, DNS: "192.168.1.1",
+				Name: testSubnetLAN, VPC: testDefaultName, CIDR: "192.168.1.0/24", Unmanaged: true, DNS: "192.168.1.1",
 			}},
-			[]aileroniov1alpha1.VMNIC{{Name: "eth0", Subnet: "lan"}},
+			[]aileroniov1alpha1.VMNIC{{Name: defaultInterfaceName, Subnet: testSubnetLAN}},
 		)
 		h := &pendingHandler{client: k8sClient}
 
@@ -322,9 +322,9 @@ var _ = Describe("pendingHandler network validation", func() {
 		// gateway at the first usable IP.
 		build := buildWithNICs(
 			[]aileroniov1alpha1.Subnet{{
-				Name: "lan", VPC: "default", CIDR: "192.168.1.0/30", Unmanaged: true,
+				Name: testSubnetLAN, VPC: testDefaultName, CIDR: "192.168.1.0/30", Unmanaged: true,
 			}},
-			[]aileroniov1alpha1.VMNIC{{Name: "eth0", Subnet: "lan"}},
+			[]aileroniov1alpha1.VMNIC{{Name: defaultInterfaceName, Subnet: testSubnetLAN}},
 		)
 		h := &pendingHandler{client: k8sClient}
 
@@ -336,8 +336,8 @@ var _ = Describe("pendingHandler network validation", func() {
 
 	It("fails the build when a NIC IP is not a valid address", func() {
 		build := buildWithNICs(
-			[]aileroniov1alpha1.Subnet{{Name: "mgmt", VPC: "default", CIDR: "10.0.99.0/24"}},
-			[]aileroniov1alpha1.VMNIC{{Name: "eth0", Subnet: "mgmt", IP: "not-an-ip"}},
+			[]aileroniov1alpha1.Subnet{{Name: testSubnetMgmt, VPC: testDefaultName, CIDR: testSubnetCIDR99}},
+			[]aileroniov1alpha1.VMNIC{{Name: defaultInterfaceName, Subnet: testSubnetMgmt, IP: "not-an-ip"}},
 		)
 		h := &pendingHandler{client: k8sClient}
 
@@ -349,8 +349,8 @@ var _ = Describe("pendingHandler network validation", func() {
 
 	It("fails the build when a managed subnet has an invalid CIDR", func() {
 		build := buildWithNICs(
-			[]aileroniov1alpha1.Subnet{{Name: "mgmt", VPC: "default", CIDR: "10.0.99.0"}},
-			[]aileroniov1alpha1.VMNIC{{Name: "eth0", Subnet: "mgmt", IP: "10.0.99.10"}},
+			[]aileroniov1alpha1.Subnet{{Name: testSubnetMgmt, VPC: testDefaultName, CIDR: "10.0.99.0"}},
+			[]aileroniov1alpha1.VMNIC{{Name: defaultInterfaceName, Subnet: testSubnetMgmt, IP: "10.0.99.10"}},
 		)
 		h := &pendingHandler{client: k8sClient}
 
@@ -362,8 +362,8 @@ var _ = Describe("pendingHandler network validation", func() {
 
 	It("fails the build when a NIC references an unknown subnet", func() {
 		build := buildWithNICs(
-			[]aileroniov1alpha1.Subnet{{Name: "mgmt", VPC: "default", CIDR: "10.0.99.0/24"}},
-			[]aileroniov1alpha1.VMNIC{{Name: "eth0", Subnet: "ghost"}},
+			[]aileroniov1alpha1.Subnet{{Name: testSubnetMgmt, VPC: testDefaultName, CIDR: testSubnetCIDR99}},
+			[]aileroniov1alpha1.VMNIC{{Name: defaultInterfaceName, Subnet: "ghost"}},
 		)
 		h := &pendingHandler{client: k8sClient}
 
@@ -386,7 +386,7 @@ var _ = Describe("normalizeBuildRefDisks", func() {
 	// single VM carries the given disks, and registers it for cleanup.
 	createParent := func(name string, disks []aileroniov1alpha1.BuildDisk) {
 		parent := &aileroniov1alpha1.VirtualMachineBuild{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testDefaultName},
 			Spec: aileroniov1alpha1.VirtualMachineBuildSpec{
 				VMs: []aileroniov1alpha1.BuildVM{{
 					Name:   "base",
@@ -410,9 +410,9 @@ var _ = Describe("normalizeBuildRefDisks", func() {
 			createParent("parent-extra", []aileroniov1alpha1.BuildDisk{disk("rootdisk", "25Gi", "virtio")})
 
 			child := &aileroniov1alpha1.BuildVM{
-				Name: "server",
+				Name: testServer,
 				Source: aileroniov1alpha1.BuildSource{
-					BuildRef: &aileroniov1alpha1.BuildReference{Name: "parent-extra", Namespace: "default"},
+					BuildRef: &aileroniov1alpha1.BuildReference{Name: "parent-extra", Namespace: testDefaultName},
 				},
 				Disks: []aileroniov1alpha1.BuildDisk{disk("supplemental", "5Gi", "virtio")},
 			}
@@ -431,9 +431,9 @@ var _ = Describe("normalizeBuildRefDisks", func() {
 			createParent("parent-scsi", []aileroniov1alpha1.BuildDisk{disk("rootdisk", "40Gi", "scsi")})
 
 			child := &aileroniov1alpha1.BuildVM{
-				Name: "server",
+				Name: testServer,
 				Source: aileroniov1alpha1.BuildSource{
-					BuildRef: &aileroniov1alpha1.BuildReference{Name: "parent-scsi", Namespace: "default"},
+					BuildRef: &aileroniov1alpha1.BuildReference{Name: "parent-scsi", Namespace: testDefaultName},
 				},
 			}
 
@@ -449,9 +449,9 @@ var _ = Describe("normalizeBuildRefDisks", func() {
 			createParent("parent-nodisks", nil)
 
 			child := &aileroniov1alpha1.BuildVM{
-				Name: "server",
+				Name: testServer,
 				Source: aileroniov1alpha1.BuildSource{
-					BuildRef: &aileroniov1alpha1.BuildReference{Name: "parent-nodisks", Namespace: "default"},
+					BuildRef: &aileroniov1alpha1.BuildReference{Name: "parent-nodisks", Namespace: testDefaultName},
 				},
 				Disks: []aileroniov1alpha1.BuildDisk{disk("data", "5Gi", "virtio")},
 			}
@@ -469,9 +469,9 @@ var _ = Describe("normalizeBuildRefDisks", func() {
 			createParent("parent-collide", []aileroniov1alpha1.BuildDisk{disk("rootdisk", "25Gi", "virtio")})
 
 			child := &aileroniov1alpha1.BuildVM{
-				Name: "server",
+				Name: testServer,
 				Source: aileroniov1alpha1.BuildSource{
-					BuildRef: &aileroniov1alpha1.BuildReference{Name: "parent-collide", Namespace: "default"},
+					BuildRef: &aileroniov1alpha1.BuildReference{Name: "parent-collide", Namespace: testDefaultName},
 				},
 				Disks: []aileroniov1alpha1.BuildDisk{disk("rootdisk", "5Gi", "virtio")},
 			}
@@ -488,9 +488,9 @@ var _ = Describe("normalizeBuildRefDisks", func() {
 			})
 
 			child := &aileroniov1alpha1.BuildVM{
-				Name: "server",
+				Name: testServer,
 				Source: aileroniov1alpha1.BuildSource{
-					BuildRef: &aileroniov1alpha1.BuildReference{Name: "parent-collide-secondary", Namespace: "default"},
+					BuildRef: &aileroniov1alpha1.BuildReference{Name: "parent-collide-secondary", Namespace: testDefaultName},
 				},
 				Disks: []aileroniov1alpha1.BuildDisk{disk("supplemental", "5Gi", "virtio")},
 			}
@@ -507,9 +507,9 @@ var _ = Describe("normalizeBuildRefDisks", func() {
 			})
 
 			child := &aileroniov1alpha1.BuildVM{
-				Name: "server",
+				Name: testServer,
 				Source: aileroniov1alpha1.BuildSource{
-					BuildRef: &aileroniov1alpha1.BuildReference{Name: "parent-multi", Namespace: "default"},
+					BuildRef: &aileroniov1alpha1.BuildReference{Name: "parent-multi", Namespace: testDefaultName},
 				},
 				Disks: []aileroniov1alpha1.BuildDisk{disk("scratch", "1Gi", "virtio")},
 			}
@@ -528,9 +528,9 @@ var _ = Describe("normalizeBuildRefDisks", func() {
 	Context("non-buildRef sources", func() {
 		It("leaves disks unchanged for a containerDisk source", func() {
 			child := &aileroniov1alpha1.BuildVM{
-				Name: "server",
+				Name: testServer,
 				Source: aileroniov1alpha1.BuildSource{
-					ContainerDisk: "quay.io/containerdisks/ubuntu:22.04",
+					ContainerDisk: testImage,
 				},
 				Disks: []aileroniov1alpha1.BuildDisk{disk("rootdisk", "20Gi", "virtio")},
 			}
@@ -544,7 +544,7 @@ var _ = Describe("normalizeBuildRefDisks", func() {
 
 		It("leaves disks unchanged for a blank source with additional disks", func() {
 			child := &aileroniov1alpha1.BuildVM{
-				Name:   "server",
+				Name:   testServer,
 				Source: aileroniov1alpha1.BuildSource{Blank: true},
 				Disks: []aileroniov1alpha1.BuildDisk{
 					disk("rootdisk", "20Gi", "virtio"),
@@ -567,7 +567,7 @@ var _ = Describe("normalizeBuildRefDisks", func() {
 // Matches the exam-its-n4orsrog-tmf2c shape: EFIFirmware + Source.BuildRef.
 func buildWithEFIBuildRef(buildID, parentName string) *aileroniov1alpha1.VirtualMachineBuild {
 	return &aileroniov1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "default"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: testDefaultName},
 		Status:     aileroniov1alpha1.VirtualMachineBuildStatus{BuildID: buildID},
 		Spec: aileroniov1alpha1.VirtualMachineBuildSpec{
 			VMs: []aileroniov1alpha1.BuildVM{{
@@ -606,7 +606,7 @@ var _ = Describe("buildingHandler EFI firmware buildRef validation", func() {
 
 	It("keeps retrying, not failing, when the buildRef parent exists", func() {
 		parent := &aileroniov1alpha1.VirtualMachineBuild{
-			ObjectMeta: metav1.ObjectMeta{GenerateName: "efi-real-parent-", Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{GenerateName: "efi-real-parent-", Namespace: testDefaultName},
 			Spec: aileroniov1alpha1.VirtualMachineBuildSpec{
 				VMs: []aileroniov1alpha1.BuildVM{{
 					Name:   "parentvm",

@@ -70,7 +70,7 @@ func RemoveIPSetEntryIfUnused(ctx context.Context, k8sClient client.Client, rest
 func cidrInUse(ctx context.Context, k8sClient client.Client, cidr string) (string, error) {
 	subnets := &unstructured.UnstructuredList{}
 	subnets.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubeovn.io", Version: "v1", Kind: "SubnetList",
+		Group: groupKubeOVN, Version: "v1", Kind: "SubnetList",
 	})
 	if err := k8sClient.List(ctx, subnets); err != nil {
 		return "", fmt.Errorf("listing KubeOVN subnets: %w", err)

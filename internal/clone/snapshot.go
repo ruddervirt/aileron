@@ -32,7 +32,7 @@ const defaultSnapshotClassAnnotation = "snapshot.storage.k8s.io/is-default-class
 const annotationTrue = "true"
 
 var volumeSnapshotGVK = schema.GroupVersionKind{
-	Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshot",
+	Group: groupSnapshot, Version: "v1", Kind: "VolumeSnapshot",
 }
 
 // snapshotClassResult is the cached outcome of resolving a CSI driver to a
@@ -218,7 +218,7 @@ func pvcNameForVolume(volMap map[string]any) string {
 			}
 		}
 	}
-	if pvc, ok := volMap["persistentVolumeClaim"]; ok {
+	if pvc, ok := volMap[fieldPersistentVolumeClaim]; ok {
 		if pvcMap, ok := pvc.(map[string]any); ok {
 			name, _, _ := unstructured.NestedString(pvcMap, "claimName")
 			return name
@@ -246,7 +246,7 @@ func hasEFIVarsPVCMount(vm *unstructured.Unstructured) bool {
 		return false
 	}
 	for _, h := range hooks {
-		if _, ok := h["pvc"]; ok {
+		if _, ok := h[fieldPVC]; ok {
 			return true
 		}
 	}
@@ -318,12 +318,12 @@ func (s *SnapshotManager) EnsureBaseSnapshotReady(ctx context.Context, cloneName
 			return false, fmt.Errorf("getting source PVC %s for snapshot labels: %w", state.SourcePVCName, err)
 		}
 		snapLabels := map[string]string{
-			LabelBaseSnapshot:         "true",
+			LabelBaseSnapshot:         annotationTrue,
 			LabelSourcePVC:            state.SourcePVCName,
 			"ruddervirt.io/source-pv": state.SourcePVName,
-			"ruddervirt.io/source-vm": state.SourceVMName,
+			labelSourceVM:             state.SourceVMName,
 		}
-		for _, key := range []string{"ruddervirt.io/build-id", "ruddervirt.io/build", "ruddervirt.io/build-namespace"} {
+		for _, key := range []string{"ruddervirt.io/build-id", labelBuild, "ruddervirt.io/build-namespace"} {
 			if v := srcPVC.Labels[key]; v != "" {
 				snapLabels[key] = v
 			}
@@ -340,7 +340,7 @@ func (s *SnapshotManager) EnsureBaseSnapshotReady(ctx context.Context, cloneName
 		}
 		if err := unstructured.SetNestedField(snapshot.Object, map[string]any{
 			"persistentVolumeClaimName": state.SourcePVCName,
-			"kind":                      "PersistentVolumeClaim",
+			fieldKind:                   "PersistentVolumeClaim",
 		}, "spec", "source"); err != nil {
 			return false, err
 		}
@@ -401,16 +401,16 @@ func (s *SnapshotManager) EnsureBaseSnapshotReady(ctx context.Context, cloneName
 func (s *SnapshotManager) findReusableSnapshot(ctx context.Context, state *v1alpha1.CloneVolumeStatus, templateNamespace string) (string, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshotList",
+		Group: groupSnapshot, Version: "v1", Kind: "VolumeSnapshotList",
 	})
 
 	if err := s.Client.List(ctx, list,
 		client.InNamespace(templateNamespace),
 		client.MatchingLabels{
-			LabelBaseSnapshot:         "true",
+			LabelBaseSnapshot:         annotationTrue,
 			LabelSourcePVC:            state.SourcePVCName,
 			"ruddervirt.io/source-pv": state.SourcePVName,
-			"ruddervirt.io/source-vm": state.SourceVMName,
+			labelSourceVM:             state.SourceVMName,
 		},
 	); err != nil {
 		return "", fmt.Errorf("listing snapshots: %w", err)
@@ -494,7 +494,7 @@ func (s *SnapshotManager) resolveSnapshotClass(ctx context.Context, csiDriver st
 
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshotClassList",
+		Group: groupSnapshot, Version: "v1", Kind: "VolumeSnapshotClassList",
 	})
 
 	if err := s.Client.List(ctx, list); err != nil {

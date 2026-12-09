@@ -101,5 +101,5 @@ type VirtualMachineNamespaceList struct {
 }
 
 func init() {
-	SchemeBuilder.Register(&VirtualMachineNamespace{}, &VirtualMachineNamespaceList{})
+	register(&VirtualMachineNamespace{}, &VirtualMachineNamespaceList{})
 }

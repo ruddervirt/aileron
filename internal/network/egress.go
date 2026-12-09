@@ -28,7 +28,7 @@ func ExternalSubnetName() string {
 }
 
 var vpcEgressGatewayGVK = schema.GroupVersionKind{
-	Group: "kubeovn.io", Version: "v1", Kind: "VpcEgressGateway",
+	Group: groupKubeOVN, Version: "v1", Kind: "VpcEgressGateway",
 }
 
 // EnsureEgressGateway creates a VpcEgressGateway for a VPC so that VMs can
@@ -57,14 +57,14 @@ func EnsureEgressGateway(ctx context.Context, c client.Client, name, namespace, 
 
 	gw := &unstructured.Unstructured{
 		Object: map[string]any{
-			"apiVersion": "kubeovn.io/v1",
-			"kind":       "VpcEgressGateway",
-			"metadata": map[string]any{
-				"name":      name,
+			fieldAPIVersion: apiVersionKubeOVN,
+			fieldKind:       "VpcEgressGateway",
+			fieldMetadata: map[string]any{
+				fieldName:   name,
 				"namespace": namespace,
-				"labels":    labelsIface,
+				fieldLabels: labelsIface,
 			},
-			"spec": map[string]any{
+			fieldSpec: map[string]any{
 				"vpc":            vpcName,
 				"replicas":       int64(1),
 				"externalSubnet": ExternalSubnetName(),
@@ -73,7 +73,7 @@ func EnsureEgressGateway(ctx context.Context, c client.Client, name, namespace, 
 					map[string]any{
 						"snat": true,
 						"ipBlocks": []any{
-							"0.0.0.0/0",
+							defaultRouteCIDR,
 						},
 						"subnets": subnetNames,
 					},
@@ -131,7 +131,7 @@ func IsEgressGatewayReady(ctx context.Context, c client.Client, name, namespace 
 func EnsureVPCDefaultRoute(ctx context.Context, c client.Client, vpcName, nextHopIP string) error {
 	vpc := &unstructured.Unstructured{}
 	vpc.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubeovn.io", Version: "v1", Kind: "Vpc",
+		Group: groupKubeOVN, Version: "v1", Kind: kindVpc,
 	})
 	if err := c.Get(ctx, types.NamespacedName{Name: vpcName}, vpc); err != nil {
 		return fmt.Errorf("getting VPC %s for route: %w", vpcName, err)
@@ -147,7 +147,7 @@ func EnsureVPCDefaultRoute(ctx context.Context, c client.Client, vpcName, nextHo
 		}
 		cidr, _ := route["cidr"].(string)
 		hop, _ := route["nextHopIP"].(string)
-		if cidr == "0.0.0.0/0" && hop == nextHopIP {
+		if cidr == defaultRouteCIDR && hop == nextHopIP {
 			return nil // Already configured.
 		}
 	}
@@ -160,14 +160,14 @@ func EnsureVPCDefaultRoute(ctx context.Context, c client.Client, vpcName, nextHo
 			continue
 		}
 		cidr, _ := route["cidr"].(string)
-		if cidr != "0.0.0.0/0" {
+		if cidr != defaultRouteCIDR {
 			filtered = append(filtered, r)
 		}
 	}
 
 	// Add the new default route.
 	filtered = append(filtered, map[string]any{
-		"cidr":      "0.0.0.0/0",
+		"cidr":      defaultRouteCIDR,
 		"nextHopIP": nextHopIP,
 		"policy":    "policyDst",
 	})

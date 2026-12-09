@@ -49,10 +49,10 @@ func pendingPVCFixture(t *testing.T, age time.Duration, events ...*corev1.Event)
 		Build()
 
 	state := &v1alpha1.CloneVolumeStatus{
-		VolumeName:                "rootdisk",
+		VolumeName:                testRootDisk,
 		SourceVMShortName:         "exam",
 		PersistentVolumeClaimName: pendingPVCName,
-		SnapshotName:              "snap-rootdisk",
+		SnapshotName:              testSnapRootDisk,
 	}
 	return &VolumeManager{Client: c}, state
 }

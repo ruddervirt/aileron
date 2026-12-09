@@ -71,7 +71,7 @@ func TestIsRestrictedIP(t *testing.T) {
 		"172.16.0.1":           true,
 		"100.64.1.2":           true, // CGNAT
 		"::1":                  true,
-		"fe80::1":              true,
+		testLinkLocalIPv6:      true,
 		"fc00::1":              true,
 		"0.0.0.0":              true,
 		"8.8.8.8":              false,

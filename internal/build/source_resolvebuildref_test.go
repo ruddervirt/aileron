@@ -31,11 +31,11 @@ func resolveBuildRefScheme(t *testing.T) *runtime.Scheme {
 // HandleVM's extra-disk loop can clone them instead of creating them blank.
 func TestResolveBuildRef_ParentDataDisks(t *testing.T) {
 	parent := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "parent", Namespace: "default"},
+		ObjectMeta: metav1.ObjectMeta{Name: testParentBuild, Namespace: testDefaultName},
 		Status: v1alpha1.VirtualMachineBuildStatus{
 			Phase: v1alpha1.BuildPhaseSucceeded,
 			VMStatuses: []v1alpha1.VMBuildStatus{{
-				Name:             "base",
+				Name:             testBaseBuild,
 				OutputDataVolume: "tmpl-ns/bld-out-base",
 				OutputDataVolumes: []v1alpha1.DiskOutputVolume{
 					{Name: "supplemental", DataVolume: "tmpl-ns/bld-out-base-supplemental"},
@@ -44,7 +44,7 @@ func TestResolveBuildRef_ParentDataDisks(t *testing.T) {
 		},
 	}
 	bootPVC := &corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld-out-base", Namespace: "tmpl-ns"},
+		ObjectMeta: metav1.ObjectMeta{Name: "bld-out-base", Namespace: tmplNS},
 		Spec: corev1.PersistentVolumeClaimSpec{
 			Resources: corev1.VolumeResourceRequirements{
 				Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("25Gi")},
@@ -52,7 +52,7 @@ func TestResolveBuildRef_ParentDataDisks(t *testing.T) {
 		},
 	}
 	dataPVC := &corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld-out-base-supplemental", Namespace: "tmpl-ns"},
+		ObjectMeta: metav1.ObjectMeta{Name: "bld-out-base-supplemental", Namespace: tmplNS},
 		Spec: corev1.PersistentVolumeClaimSpec{
 			Resources: corev1.VolumeResourceRequirements{
 				Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")},
@@ -66,16 +66,16 @@ func TestResolveBuildRef_ParentDataDisks(t *testing.T) {
 		Build()
 
 	s := &SourceImporter{Client: fakeClient}
-	child := &v1alpha1.VirtualMachineBuild{ObjectMeta: metav1.ObjectMeta{Name: "child", Namespace: "default"}}
-	vmSpec := &v1alpha1.BuildVM{Name: "server"}
-	ref := &v1alpha1.BuildReference{Name: "parent", Namespace: "default"}
+	child := &v1alpha1.VirtualMachineBuild{ObjectMeta: metav1.ObjectMeta{Name: testChildBuild, Namespace: testDefaultName}}
+	vmSpec := &v1alpha1.BuildVM{Name: testVMServer}
+	ref := &v1alpha1.BuildReference{Name: testParentBuild, Namespace: testDefaultName}
 
 	resolved, err := s.resolveBuildRef(context.Background(), child, vmSpec, ref)
 	if err != nil {
 		t.Fatalf("resolveBuildRef() error = %v", err)
 	}
 
-	if resolved.pvcName != "bld-out-base" || resolved.pvcNamespace != "tmpl-ns" {
+	if resolved.pvcName != "bld-out-base" || resolved.pvcNamespace != tmplNS {
 		t.Errorf("boot disk source = %s/%s, want tmpl-ns/bld-out-base", resolved.pvcNamespace, resolved.pvcName)
 	}
 	if resolved.sourceSize == nil || resolved.sourceSize.String() != "25Gi" {
@@ -86,7 +86,7 @@ func TestResolveBuildRef_ParentDataDisks(t *testing.T) {
 	if !ok {
 		t.Fatalf("parentDataDisks missing %q; got %v", "supplemental", resolved.parentDataDisks)
 	}
-	if pd.pvcName != "bld-out-base-supplemental" || pd.pvcNamespace != "tmpl-ns" {
+	if pd.pvcName != "bld-out-base-supplemental" || pd.pvcNamespace != tmplNS {
 		t.Errorf("supplemental source = %s/%s, want tmpl-ns/bld-out-base-supplemental", pd.pvcNamespace, pd.pvcName)
 	}
 	if pd.sourceSize == nil || pd.sourceSize.String() != "5Gi" {
@@ -103,11 +103,11 @@ func TestResolveBuildRef_ParentDataDisks(t *testing.T) {
 // extra-disk loop falls back to creating any child-declared disk blank.
 func TestResolveBuildRef_NoSecondaryDisks(t *testing.T) {
 	parent := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "parent-boot-only", Namespace: "default"},
+		ObjectMeta: metav1.ObjectMeta{Name: "parent-boot-only", Namespace: testDefaultName},
 		Status: v1alpha1.VirtualMachineBuildStatus{
 			Phase: v1alpha1.BuildPhaseSucceeded,
 			VMStatuses: []v1alpha1.VMBuildStatus{{
-				Name:             "base",
+				Name:             testBaseBuild,
 				OutputDataVolume: "tmpl-ns/bld-out-base",
 			}},
 		},
@@ -119,9 +119,9 @@ func TestResolveBuildRef_NoSecondaryDisks(t *testing.T) {
 		Build()
 
 	s := &SourceImporter{Client: fakeClient}
-	child := &v1alpha1.VirtualMachineBuild{ObjectMeta: metav1.ObjectMeta{Name: "child", Namespace: "default"}}
-	vmSpec := &v1alpha1.BuildVM{Name: "server"}
-	ref := &v1alpha1.BuildReference{Name: "parent-boot-only", Namespace: "default"}
+	child := &v1alpha1.VirtualMachineBuild{ObjectMeta: metav1.ObjectMeta{Name: testChildBuild, Namespace: testDefaultName}}
+	vmSpec := &v1alpha1.BuildVM{Name: testVMServer}
+	ref := &v1alpha1.BuildReference{Name: "parent-boot-only", Namespace: testDefaultName}
 
 	resolved, err := s.resolveBuildRef(context.Background(), child, vmSpec, ref)
 	if err != nil {
@@ -138,11 +138,11 @@ const tmplNS = "tmpl-ns"
 
 func TestResolveBuildRef_KeptBuildDiskOutput(t *testing.T) {
 	parent := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "parent", Namespace: "default"},
+		ObjectMeta: metav1.ObjectMeta{Name: testParentBuild, Namespace: testDefaultName},
 		Status: v1alpha1.VirtualMachineBuildStatus{
 			Phase: v1alpha1.BuildPhaseSucceeded,
 			VMStatuses: []v1alpha1.VMBuildStatus{{
-				Name:             "base",
+				Name:             testBaseBuild,
 				OutputDataVolume: tmplNS + "/bld-src-base",
 			}},
 		},
@@ -157,10 +157,10 @@ func TestResolveBuildRef_KeptBuildDiskOutput(t *testing.T) {
 	}
 	c := fake.NewClientBuilder().WithScheme(resolveBuildRefScheme(t)).WithObjects(parent, pvc).Build()
 	s := &SourceImporter{Client: c}
-	child := &v1alpha1.VirtualMachineBuild{ObjectMeta: metav1.ObjectMeta{Name: "child", Namespace: "default"}}
+	child := &v1alpha1.VirtualMachineBuild{ObjectMeta: metav1.ObjectMeta{Name: testChildBuild, Namespace: testDefaultName}}
 
-	resolved, err := s.resolveBuildRef(context.Background(), child, &v1alpha1.BuildVM{Name: "server"},
-		&v1alpha1.BuildReference{Name: "parent"})
+	resolved, err := s.resolveBuildRef(context.Background(), child, &v1alpha1.BuildVM{Name: testVMServer},
+		&v1alpha1.BuildReference{Name: testParentBuild})
 	if err != nil {
 		t.Fatalf("resolveBuildRef: %v", err)
 	}

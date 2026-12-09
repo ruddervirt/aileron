@@ -13,7 +13,7 @@ import (
 )
 
 var vmGVK = schema.GroupVersionKind{
-	Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine",
+	Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine,
 }
 
 // findBuild returns the VirtualMachineBuild whose name matches templateName,
@@ -59,14 +59,14 @@ func TemplateNamespace(ctx context.Context, c client.Client, cloneNamespace, tem
 func ListTemplateVMs(ctx context.Context, c client.Client, templateNamespace, templateName string) ([]*unstructured.Unstructured, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineList",
+		Group: groupKubeVirt, Version: "v1", Kind: "VirtualMachineList",
 	})
 
 	if err := c.List(ctx, list,
 		client.InNamespace(templateNamespace),
 		client.MatchingLabels{
-			"ruddervirt.io/build":     templateName,
-			"ruddervirt.io/component": "template",
+			labelBuild:     templateName,
+			labelComponent: componentTemplate,
 		},
 	); err != nil {
 		return nil, fmt.Errorf("listing template VMs for build %s: %w", templateName, err)
@@ -93,7 +93,7 @@ func templateOutputVolumesExist(ctx context.Context, c client.Client, templateNa
 	})
 	if err := c.List(ctx, list,
 		client.InNamespace(templateNamespace),
-		client.MatchingLabels{"ruddervirt.io/build": templateName},
+		client.MatchingLabels{labelBuild: templateName},
 	); err != nil {
 		return false
 	}

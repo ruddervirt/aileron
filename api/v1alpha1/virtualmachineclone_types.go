@@ -402,5 +402,5 @@ type VirtualMachineCloneList struct {
 }
 
 func init() {
-	SchemeBuilder.Register(&VirtualMachineClone{}, &VirtualMachineCloneList{})
+	register(&VirtualMachineClone{}, &VirtualMachineCloneList{})
 }

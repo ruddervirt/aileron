@@ -29,13 +29,13 @@ func egressScheme() *runtime.Scheme {
 func TestEnsureVPCDefaultRoute_ReplacesStaleRoute(t *testing.T) {
 	vpc := &unstructured.Unstructured{
 		Object: map[string]any{
-			"apiVersion": "kubeovn.io/v1",
-			"kind":       "Vpc",
-			"metadata":   map[string]any{"name": "vpc1"},
-			"spec": map[string]any{
+			fieldAPIVersion: apiVersionKubeOVN,
+			fieldKind:       kindVpc,
+			fieldMetadata:   map[string]any{fieldName: "vpc1"},
+			fieldSpec: map[string]any{
 				"staticRoutes": []any{
 					map[string]any{
-						"cidr":      "0.0.0.0/0",
+						"cidr":      defaultRouteCIDR,
 						"nextHopIP": "10.0.1.2", // stale: the replaced pod's old IP
 						"policy":    "policyDst",
 					},
@@ -73,11 +73,11 @@ func newEgressGateway(name string, conditions []any, internalIPs []any, readyRep
 	}
 	return &unstructured.Unstructured{
 		Object: map[string]any{
-			"apiVersion": "kubeovn.io/v1",
-			"kind":       "VpcEgressGateway",
-			"metadata":   map[string]any{"name": name, "namespace": testNamespace},
-			"spec":       map[string]any{},
-			"status":     status,
+			fieldAPIVersion: apiVersionKubeOVN,
+			fieldKind:       "VpcEgressGateway",
+			fieldMetadata:   map[string]any{fieldName: name, "namespace": testNamespace},
+			fieldSpec:       map[string]any{},
+			"status":        status,
 		},
 	}
 }

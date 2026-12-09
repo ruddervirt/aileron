@@ -114,7 +114,7 @@ func (r *PodDiskReader) buildReaderPod(name, namespace, pvcName string) *corev1.
 					Command: []string{"sleep", "3600"},
 					VolumeMounts: []corev1.VolumeMount{
 						{
-							Name:      "disk",
+							Name:      fieldDisk,
 							MountPath: diskMountPath,
 							ReadOnly:  true,
 						},
@@ -133,7 +133,7 @@ func (r *PodDiskReader) buildReaderPod(name, namespace, pvcName string) *corev1.
 			},
 			Volumes: []corev1.Volume{
 				{
-					Name: "disk",
+					Name: fieldDisk,
 					VolumeSource: corev1.VolumeSource{
 						PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
 							ClaimName: pvcName,

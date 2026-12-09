@@ -29,7 +29,7 @@ func TestBuildMissingHTTPFileFailsPromptly(t *testing.T) {
 	for _, phase := range []v1alpha1.BuildPhase{"", v1alpha1.BuildPhaseBuilding} {
 		t.Run(string(phase), func(t *testing.T) {
 			b := &v1alpha1.VirtualMachineBuild{
-				ObjectMeta: metav1.ObjectMeta{GenerateName: "e2e-missing-http-", Namespace: "default"},
+				ObjectMeta: metav1.ObjectMeta{GenerateName: "e2e-missing-http-", Namespace: defaultNamespace},
 				Spec: v1alpha1.VirtualMachineBuildSpec{
 					HttpDirectory: &v1alpha1.HttpDirectory{Files: []v1alpha1.HttpDirectoryFileRef{{Name: "preseed.cfg"}}},
 					VMs:           []v1alpha1.BuildVM{{Name: "one", Source: v1alpha1.BuildSource{Blank: true}}},
@@ -49,7 +49,7 @@ func TestBuildMissingHTTPFileFailsPromptly(t *testing.T) {
 			if phase != "" {
 				// Simulate a CR already stuck in Building under an older controller.
 				b.Status = v1alpha1.VirtualMachineBuildStatus{
-					Phase: phase, BuildID: "vm-" + b.Name, BuildNamespace: "default",
+					Phase: phase, BuildID: "vm-" + b.Name, BuildNamespace: defaultNamespace,
 					VMStatuses: []v1alpha1.VMBuildStatus{{Name: "one", Phase: v1alpha1.VMPhasePending}},
 				}
 				if err := kubeClient.Status().Update(ctx, b); err != nil {

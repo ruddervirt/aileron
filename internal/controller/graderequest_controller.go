@@ -44,7 +44,7 @@ import (
 var gradeReqPhaseTransitions = prometheus.NewCounterVec(prometheus.CounterOpts{
 	Name: "aileron_gradereq_phase_transitions_total",
 	Help: "Total GradeRequest phase transitions, labeled by the phase transitioned to.",
-}, []string{"phase"})
+}, []string{metricLabelPhase})
 
 func init() {
 	crmetrics.Registry.MustRegister(gradeReqPhaseTransitions)
@@ -72,7 +72,7 @@ var errGradeRequeue = errors.New("requeue requested")
 // gradeKubevirtVMGVR is the GroupVersionResource used to look up
 // VirtualMachines for OS-label resolution.
 var gradeKubevirtVMGVR = schema.GroupVersionResource{
-	Group:    "kubevirt.io",
+	Group:    groupKubeVirt,
 	Version:  "v1",
 	Resource: "virtualmachines",
 }
@@ -80,7 +80,7 @@ var gradeKubevirtVMGVR = schema.GroupVersionResource{
 // gradeKubevirtVMIGVR is used to read VirtualMachineInstance status.phase for
 // power-state detection.
 var gradeKubevirtVMIGVR = schema.GroupVersionResource{
-	Group:    "kubevirt.io",
+	Group:    groupKubeVirt,
 	Version:  "v1",
 	Resource: "virtualmachineinstances",
 }
@@ -294,7 +294,7 @@ func kubevirtStateConflict(err error) bool {
 
 func gradeVMIsOff(vmiPhase string) bool {
 	switch vmiPhase {
-	case "", "Succeeded", "Failed":
+	case "", "Succeeded", statusFailed:
 		return true
 	default:
 		return false
@@ -982,8 +982,8 @@ func shortVMHash(name string) string {
 
 func extractLastLine(s string) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if line := strings.TrimSpace(lines[i]); line != "" {
+	for _, l := range slices.Backward(lines) {
+		if line := strings.TrimSpace(l); line != "" {
 			return line
 		}
 	}

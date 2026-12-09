@@ -238,14 +238,14 @@ func ensureEFICopyFromParent(ctx context.Context, c client.Client, build *v1alph
 							Image:   "busybox:stable",
 							Command: []string{"sh", "-c", "cp -a /src/* /dst/"},
 							VolumeMounts: []corev1.VolumeMount{
-								{Name: "src", MountPath: "/src", ReadOnly: true},
-								{Name: "dst", MountPath: "/dst"},
+								{Name: volumeSrc, MountPath: "/src", ReadOnly: true},
+								{Name: volumeDst, MountPath: "/dst"},
 							},
 						},
 					},
 					Volumes: []corev1.Volume{
 						{
-							Name: "src",
+							Name: volumeSrc,
 							VolumeSource: corev1.VolumeSource{
 								PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
 									ClaimName: parentEFIPVC,
@@ -254,7 +254,7 @@ func ensureEFICopyFromParent(ctx context.Context, c client.Client, build *v1alph
 							},
 						},
 						{
-							Name: "dst",
+							Name: volumeDst,
 							VolumeSource: corev1.VolumeSource{
 								PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
 									ClaimName: targetPVC,
@@ -339,8 +339,8 @@ func BuildHookSidecarsAnnotation(buildID string, vmSpec *v1alpha1.BuildVM) (stri
 	// The EFI PVC holds firmware files AND the floppy ISO image.
 	// Mount it into the sidecar whenever either feature is used.
 	if vmSpec.EFIFirmware != nil || vmSpec.Floppy != nil {
-		hook["pvc"] = map[string]any{
-			"name":              efiPVCName(buildID, vmSpec.Name),
+		hook[fieldPVC] = map[string]any{
+			fieldName:           efiPVCName(buildID, vmSpec.Name),
 			"volumePath":        "/efivars",
 			"sharedComputePath": "/var/run/efivars",
 		}
@@ -417,7 +417,7 @@ func ownEFIPVCByVM(ctx context.Context, c client.Client, ns, pvcName string, vm 
 
 	refs := pvc.OwnerReferences
 	for i, ref := range refs {
-		if ref.Kind != "VirtualMachine" {
+		if ref.Kind != kindVirtualMachine {
 			continue
 		}
 		if ref.UID == vm.GetUID() {
@@ -430,7 +430,7 @@ func ownEFIPVCByVM(ctx context.Context, c client.Client, ns, pvcName string, vm 
 
 	pvc.OwnerReferences = append(refs, metav1.OwnerReference{
 		APIVersion:         "kubevirt.io/v1",
-		Kind:               "VirtualMachine",
+		Kind:               kindVirtualMachine,
 		Name:               vm.GetName(),
 		UID:                vm.GetUID(),
 		Controller:         new(true),
@@ -532,18 +532,18 @@ func ensureEFICopyJob(ctx context.Context, c client.Client, build *v1alpha1.Virt
 						{
 							Name:    "copy-firmware",
 							Image:   operatorImage(),
-							Command: []string{"/manager", "copy-firmware", "/efi"},
+							Command: []string{"/manager", "copy-firmware", efiMountPath},
 							VolumeMounts: []corev1.VolumeMount{
 								{
-									Name:      "efi",
-									MountPath: "/efi",
+									Name:      volumeEFI,
+									MountPath: efiMountPath,
 								},
 							},
 						},
 					},
 					Volumes: []corev1.Volume{
 						{
-							Name: "efi",
+							Name: volumeEFI,
 							VolumeSource: corev1.VolumeSource{
 								PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
 									ClaimName: pvcName,

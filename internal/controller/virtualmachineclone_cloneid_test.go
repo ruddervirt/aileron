@@ -18,7 +18,7 @@ const requestedCloneID = "ns-0123456789abcdef0123456789abcdef"
 
 func specIDClone() *v1alpha1.VirtualMachineClone {
 	return &v1alpha1.VirtualMachineClone{
-		ObjectMeta: metav1.ObjectMeta{Name: "clone-a", Namespace: "tenant", Finalizers: []string{cloneFinalizerName}},
+		ObjectMeta: metav1.ObjectMeta{Name: testCloneA, Namespace: testTenantNS, Finalizers: []string{cloneFinalizerName}},
 		Spec:       v1alpha1.VirtualMachineCloneSpec{TemplateName: "tpl", CloneID: requestedCloneID},
 		Status:     v1alpha1.VirtualMachineCloneStatus{Phase: v1alpha1.ClonePhasePending},
 	}
@@ -35,7 +35,7 @@ func vmnsOwnedByName(name, ns string) *v1alpha1.VirtualMachineNamespace {
 	vmns := &v1alpha1.VirtualMachineNamespace{}
 	vmns.Name = requestedCloneID
 	vmns.Namespace = OperatorNamespace()
-	vmns.Spec.OwnerRef = &v1alpha1.VirtualMachineNamespaceOwnerRef{Kind: "VirtualMachineClone", Name: name, Namespace: ns}
+	vmns.Spec.OwnerRef = &v1alpha1.VirtualMachineNamespaceOwnerRef{Kind: cloneOwnerKind, Name: name, Namespace: ns}
 	return vmns
 }
 
@@ -116,7 +116,7 @@ func TestHandleDeletion_SpecCloneIDOnlyDeletesOwnedVMNS(t *testing.T) {
 	for _, tc := range []struct {
 		owner      string
 		wantExists bool
-	}{{"clone-a", false}, {"clone-b", true}} {
+	}{{testCloneA, false}, {"clone-b", true}} {
 		vmClone := specIDClone()
 		now := metav1.Now()
 		vmClone.DeletionTimestamp = &now

@@ -75,13 +75,13 @@ func TestCreateAndDeleteBuild(t *testing.T) {
 			"apiVersion": "ruddervirt.io/v1alpha1",
 			"kind":       "VirtualMachineBuild",
 			"metadata": map[string]any{
-				"name":      "e2e-test-build",
-				"namespace": "default",
+				fieldName:   "e2e-test-build",
+				"namespace": defaultNamespace,
 			},
 			"spec": map[string]any{
 				"vms": []any{
 					map[string]any{
-						"name": "builder",
+						fieldName: "builder",
 						"source": map[string]any{
 							"url": "https://example.com/disk.qcow2",
 						},
@@ -129,8 +129,8 @@ func TestCreateAndDeleteClone(t *testing.T) {
 			"apiVersion": "ruddervirt.io/v1alpha1",
 			"kind":       "VirtualMachineClone",
 			"metadata": map[string]any{
-				"name":      "e2e-test-clone",
-				"namespace": "default",
+				fieldName:   "e2e-test-clone",
+				"namespace": defaultNamespace,
 			},
 			"spec": map[string]any{
 				"templateName": "nonexistent-template",

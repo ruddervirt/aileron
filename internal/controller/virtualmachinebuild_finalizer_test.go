@@ -28,8 +28,8 @@ import (
 // subnetItemsSchemaPath addresses the Subnet item schema inside the
 // VirtualMachineBuild CRD's openAPIV3Schema (spec.network.subnets[]).
 var subnetItemsSchemaPath = []string{
-	"schema", "openAPIV3Schema", "properties", "spec", "properties",
-	"network", "properties", "subnets", "items",
+	"schema", "openAPIV3Schema", fieldProperties, fieldSpec, fieldProperties,
+	"network", fieldProperties, "subnets", "items",
 }
 
 // editSubnetItemsSchema applies edit to the Subnet item schema of the live
@@ -64,27 +64,27 @@ func editSubnetItemsSchema(ctx context.Context, edit func(items map[string]any))
 // in production: unmanaged, DHCP owned by the guest, and no usable cidr.
 // cidr is nil to omit the field entirely, or a string to store verbatim.
 func legacyBuild(name string, cidr any) *unstructured.Unstructured {
-	dcSubnet := map[string]any{"name": "dc", "unmanaged": true, "dhcp": true}
+	dcSubnet := map[string]any{fieldName: "dc", "unmanaged": true, "dhcp": true}
 	if cidr != nil {
 		dcSubnet["cidr"] = cidr
 	}
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "ruddervirt.io/v1alpha1",
-		"kind":       "VirtualMachineBuild",
-		"metadata": map[string]any{
-			"name":       name,
-			"namespace":  "default",
+		"kind":       kindVirtualMachineBuild,
+		fieldMetadata: map[string]any{
+			fieldName:    name,
+			"namespace":  testDefaultName,
 			"finalizers": []any{finalizerName},
 		},
-		"spec": map[string]any{
+		fieldSpec: map[string]any{
 			"vms": []any{map[string]any{
-				"name":      "dc",
-				"source":    map[string]any{"containerDisk": "quay.io/containerdisks/ubuntu:22.04"},
+				fieldName:   "dc",
+				"source":    map[string]any{"containerDisk": testImage},
 				"resources": map[string]any{"cpu": "1", "memory": "1Gi"},
 			}},
 			"network": map[string]any{
 				"subnets": []any{
-					map[string]any{"name": "lan", "cidr": "10.0.1.0/24"},
+					map[string]any{fieldName: testSubnetLAN, "cidr": testSubnetCIDR},
 					dcSubnet,
 				},
 			},
@@ -109,12 +109,12 @@ var _ = Describe("VirtualMachineBuild finalizer removal", func() {
 		GinkgoHelper()
 		relax := func(items map[string]any) {
 			unstructured.RemoveNestedField(items, "properties", "cidr", "pattern")
-			Expect(unstructured.SetNestedStringSlice(items, []string{"name"}, "required")).To(Succeed())
+			Expect(unstructured.SetNestedStringSlice(items, []string{fieldName}, "required")).To(Succeed())
 		}
 		restore := func(items map[string]any) {
 			Expect(unstructured.SetNestedField(items,
 				`^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$`, "properties", "cidr", "pattern")).To(Succeed())
-			Expect(unstructured.SetNestedStringSlice(items, []string{"cidr", "name"}, "required")).To(Succeed())
+			Expect(unstructured.SetNestedStringSlice(items, []string{"cidr", fieldName}, "required")).To(Succeed())
 		}
 
 		editSubnetItemsSchema(ctx, relax)
@@ -141,7 +141,7 @@ var _ = Describe("VirtualMachineBuild finalizer removal", func() {
 
 	deleteAndReconcile := func(name string) {
 		GinkgoHelper()
-		key := types.NamespacedName{Name: name, Namespace: "default"}
+		key := types.NamespacedName{Name: name, Namespace: testDefaultName}
 		stored := &v1alpha1.VirtualMachineBuild{}
 		Expect(k8sClient.Get(ctx, key, stored)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, stored)).To(Succeed())
@@ -190,10 +190,10 @@ func TestHandleDeletion_ValidBuildRunsFullCleanupBeforeFinalizerRemoval(t *testi
 	}
 
 	vmBuild := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld", Namespace: reaperNS, Finalizers: []string{finalizerName}},
+		ObjectMeta: metav1.ObjectMeta{Name: testBuildName, Namespace: reaperNS, Finalizers: []string{finalizerName}},
 		Spec: v1alpha1.VirtualMachineBuildSpec{
-			VMs:     []v1alpha1.BuildVM{{Name: "dc", Source: v1alpha1.BuildSource{ContainerDisk: "quay.io/containerdisks/ubuntu:22.04"}}},
-			Network: &v1alpha1.Network{Subnets: []v1alpha1.Subnet{{Name: "lan", CIDR: "10.0.1.0/24"}}},
+			VMs:     []v1alpha1.BuildVM{{Name: "dc", Source: v1alpha1.BuildSource{ContainerDisk: testImage}}},
+			Network: &v1alpha1.Network{Subnets: []v1alpha1.Subnet{{Name: testSubnetLAN, CIDR: testSubnetCIDR}}},
 		},
 		Status: v1alpha1.VirtualMachineBuildStatus{
 			BuildID:                 buildID,

@@ -13,8 +13,8 @@ func TestEncode(t *testing.T) {
 		args   []string
 		want   string
 	}{
-		{"key", []string{"65307", "1"}, "3.key,5.65307,1.1;"},
-		{"key", []string{"65307", "0"}, "3.key,5.65307,1.0;"},
+		{testKey, []string{"65307", "1"}, "3.key,5.65307,1.1;"},
+		{testKey, []string{"65307", "0"}, "3.key,5.65307,1.0;"},
 		{"sync", []string{"12345"}, "4.sync,5.12345;"},
 		{"nop", nil, "3.nop;"},
 		// Length counts code points, not bytes: é is 2 bytes, 1 code point.
@@ -37,7 +37,7 @@ func TestDecoderRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Next: %v", err)
 	}
-	want := &Instruction{Opcode: "key", Args: []string{"65307", "1"}}
+	want := &Instruction{Opcode: testKey, Args: []string{"65307", "1"}}
 	if !reflect.DeepEqual(ins, want) {
 		t.Errorf("got %+v, want %+v", ins, want)
 	}
@@ -75,7 +75,7 @@ func TestDecoderSplitFeeds(t *testing.T) {
 		if err != nil {
 			t.Fatalf("split %d: Next: %v", split, err)
 		}
-		want := &Instruction{Opcode: "key", Args: []string{"65307", "1"}}
+		want := &Instruction{Opcode: testKey, Args: []string{"65307", "1"}}
 		if !reflect.DeepEqual(ins, want) {
 			t.Errorf("split %d: got %+v, want %+v", split, ins, want)
 		}

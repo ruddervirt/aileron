@@ -38,11 +38,11 @@ func TestEnsureRelayPod_StaleCleanupScopedToBuild(t *testing.T) {
 	otherBuildRelay := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "other-build-id-relay",
-			Namespace: "ruddervirt-system",
+			Namespace: capNS,
 			Labels: map[string]string{
 				LabelBuildID:   "other-build-id",
 				LabelBuild:     "shared-name",
-				LabelComponent: "relay",
+				LabelComponent: componentRelay,
 			},
 		},
 	}
@@ -54,7 +54,7 @@ func TestEnsureRelayPod_StaleCleanupScopedToBuild(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "shared-name", Namespace: "team-a"},
 		Status: v1alpha1.VirtualMachineBuildStatus{
 			BuildID:        "this-build-id",
-			BuildNamespace: "ruddervirt-system",
+			BuildNamespace: capNS,
 		},
 	}
 
@@ -63,13 +63,13 @@ func TestEnsureRelayPod_StaleCleanupScopedToBuild(t *testing.T) {
 	}
 
 	got := &corev1.Pod{}
-	err := cl.Get(context.Background(), types.NamespacedName{Name: "other-build-id-relay", Namespace: "ruddervirt-system"}, got)
+	err := cl.Get(context.Background(), types.NamespacedName{Name: "other-build-id-relay", Namespace: capNS}, got)
 	if err != nil {
 		t.Fatalf("other build's relay pod should survive EnsureRelayPod, got error: %v", err)
 	}
 
 	own := &corev1.Pod{}
-	if err := cl.Get(context.Background(), types.NamespacedName{Name: "this-build-id-relay", Namespace: "ruddervirt-system"}, own); err != nil {
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: "this-build-id-relay", Namespace: capNS}, own); err != nil {
 		t.Errorf("own relay pod should have been created, got error: %v", err)
 	}
 }

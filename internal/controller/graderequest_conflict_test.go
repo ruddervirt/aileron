@@ -32,7 +32,7 @@ func kubevirtConflict(msg string) error {
 func addVMI(t *testing.T, r *GradeRequestReconciler, name, phase string) {
 	t.Helper()
 	u := &unstructured.Unstructured{}
-	u.SetGroupVersionKind(schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineInstance"})
+	u.SetGroupVersionKind(schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachineInstance})
 	u.SetNamespace(gradeTargetNS)
 	u.SetName(name)
 	_ = unstructured.SetNestedField(u.Object, phase, "status", "phase")

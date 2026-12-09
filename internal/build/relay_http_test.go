@@ -35,9 +35,9 @@ func TestRelayHTTPFiles(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
 			b := &v1alpha1.VirtualMachineBuild{
-				ObjectMeta: metav1.ObjectMeta{Name: "test", Namespace: "default"},
+				ObjectMeta: metav1.ObjectMeta{Name: "test", Namespace: testDefaultName},
 				Spec:       v1alpha1.VirtualMachineBuildSpec{Files: tt.files, HttpDirectory: &v1alpha1.HttpDirectory{Files: tt.refs}},
-				Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "vm-test", BuildNamespace: "default"},
+				Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "vm-test", BuildNamespace: testDefaultName},
 			}
 			cl := fake.NewClientBuilder().WithScheme(relayScheme(t)).Build()
 			mgr := &RelayPodManager{Client: cl}
@@ -104,15 +104,15 @@ func TestRelayWaitingDetails(t *testing.T) {
 		ready     bool
 	}{
 		{name: "missing ConfigMap", missingCM: true, want: `ConfigMap "vm-test-files" not found`},
-		{name: "init download failure", status: corev1.PodStatus{InitContainerStatuses: []corev1.ContainerStatus{{Name: "http-files", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1, Reason: "Error"}}}}}, want: "http-files: Error (exit 1)"},
-		{name: "image pull", status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "relay", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff", Message: "pull failed"}}}}}, want: "relay: ImagePullBackOff: pull failed"},
+		{name: "init download failure", status: corev1.PodStatus{InitContainerStatuses: []corev1.ContainerStatus{{Name: "http-files", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1, Reason: dvReasonError}}}}}, want: "http-files: Error (exit 1)"},
+		{name: "image pull", status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: componentRelay, State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff", Message: "pull failed"}}}}}, want: "relay: ImagePullBackOff: pull failed"},
 		{name: "unschedulable", status: corev1.PodStatus{Conditions: []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable", Message: "insufficient memory"}}}, want: "Unschedulable: insufficient memory"},
 		{name: "running but not ready", status: corev1.PodStatus{Phase: corev1.PodRunning}, want: "Waiting for relay pod"},
 		{name: "ready", status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}, ready: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			b := &v1alpha1.VirtualMachineBuild{Status: v1alpha1.VirtualMachineBuildStatus{BuildID: "vm-test", BuildNamespace: "default", Message: "Waiting for relay pod vm-test-relay"}}
-			pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "vm-test-relay", Namespace: "default"}, Status: tt.status}
+			b := &v1alpha1.VirtualMachineBuild{Status: v1alpha1.VirtualMachineBuildStatus{BuildID: "vm-test", BuildNamespace: testDefaultName, Message: "Waiting for relay pod vm-test-relay"}}
+			pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "vm-test-relay", Namespace: testDefaultName}, Status: tt.status}
 			if tt.missingCM {
 				pod.Spec.Volumes = []corev1.Volume{{Name: "files-cm", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: "vm-test-files"}}}}}
 			}

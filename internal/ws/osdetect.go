@@ -30,9 +30,9 @@ func detectGuestOS(snapshot string) string {
 	clean := cleanControlChars(snapshot)
 	switch {
 	case windowsConsoleTellRe.MatchString(clean):
-		return "windows"
+		return osWindows
 	case linuxConsoleTellRe.MatchString(clean):
-		return "linux"
+		return osLinux
 	default:
 		return ""
 	}

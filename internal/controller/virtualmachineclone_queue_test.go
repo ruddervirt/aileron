@@ -202,7 +202,7 @@ func TestCloneTimeout_NamesPendingVolumes(t *testing.T) {
 	vmClone.Status.Phase = v1alpha1.ClonePhaseVolumeProvisioning
 	vmClone.Status.QueueWait = &metav1.Duration{Duration: time.Minute}
 	vmClone.Status.VolumeStates = []v1alpha1.CloneVolumeStatus{
-		{VolumeName: "rootdisk", PersistentVolumeClaimName: "ns-x-exam-rootdisk", Message: "storage provisioner is provisioning the volume"},
+		{VolumeName: testRootDisk, PersistentVolumeClaimName: "ns-x-exam-rootdisk", Message: "storage provisioner is provisioning the volume"},
 		{VolumeName: "efivars", PersistentVolumeClaimName: "ns-x-exam-efivars", Phase: v1alpha1.CloneVolumePhasePVCBound},
 	}
 	r := newQueueReconciler(t, 1, vmClone)

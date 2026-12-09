@@ -29,7 +29,7 @@ var uiTemplates = template.Must(template.New("ui").Funcs(template.FuncMap{
 // its status badge.
 func badgeClass(phase string) string {
 	switch phase {
-	case "Succeeded", "Ready", string(vmPowerRunning):
+	case "Succeeded", phaseReady, string(vmPowerRunning):
 		return "ok"
 	case "Failed":
 		return "fail"

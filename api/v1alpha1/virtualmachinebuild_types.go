@@ -981,5 +981,5 @@ type VirtualMachineBuildList struct {
 }
 
 func init() {
-	SchemeBuilder.Register(&VirtualMachineBuild{}, &VirtualMachineBuildList{})
+	register(&VirtualMachineBuild{}, &VirtualMachineBuildList{})
 }

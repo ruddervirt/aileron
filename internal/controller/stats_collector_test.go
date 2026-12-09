@@ -17,19 +17,19 @@ import (
 
 func TestStatsCollector_CollectBuildsClonesGradesVMNS(t *testing.T) {
 	build1 := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "ns1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: testNS1},
 		Status:     v1alpha1.VirtualMachineBuildStatus{Phase: v1alpha1.BuildPhaseBuilding},
 	}
 	build2 := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "b2", Namespace: "ns1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "b2", Namespace: testNS1},
 		Status:     v1alpha1.VirtualMachineBuildStatus{Phase: v1alpha1.BuildPhaseBuilding},
 	}
 	build3 := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "b3", Namespace: "ns1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "b3", Namespace: testNS1},
 		Status:     v1alpha1.VirtualMachineBuildStatus{Phase: v1alpha1.BuildPhaseSucceeded},
 	}
 	clone1 := &v1alpha1.VirtualMachineClone{
-		ObjectMeta: metav1.ObjectMeta{Name: "c1", Namespace: "ns1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "c1", Namespace: testNS1},
 		Status:     v1alpha1.VirtualMachineCloneStatus{Phase: v1alpha1.ClonePhaseReady},
 	}
 	gr1 := &v1alpha1.GradeRequest{

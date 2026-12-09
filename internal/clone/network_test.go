@@ -16,17 +16,17 @@ import (
 // operator that wrote `bridge: {}` for every NIC.
 func TestRewireVMNetworksUnmanagedBinding(t *testing.T) {
 	vm := &unstructured.Unstructured{Object: map[string]any{
-		"spec": map[string]any{
-			"template": map[string]any{
-				"metadata": map[string]any{},
-				"spec": map[string]any{
+		fieldSpec: map[string]any{
+			fieldTemplate: map[string]any{
+				fieldMetadata: map[string]any{},
+				fieldSpec: map[string]any{
 					"networks": []any{
-						map[string]any{"name": "nic1", "multus": map[string]any{"networkName": templateNADPlaceholder + "/mgmt-nad"}},
-						map[string]any{"name": "nic2", "multus": map[string]any{"networkName": templateNADPlaceholder + "/lan-nad"}},
+						map[string]any{fieldName: testNIC1, "multus": map[string]any{"networkName": templateNADPlaceholder + "/mgmt-nad"}},
+						map[string]any{fieldName: testNIC2, "multus": map[string]any{"networkName": templateNADPlaceholder + "/lan-nad"}},
 					},
 					"domain": map[string]any{"devices": map[string]any{"interfaces": []any{
-						map[string]any{"name": "nic1", "bridge": map[string]any{}},
-						map[string]any{"name": "nic2", "bridge": map[string]any{}},
+						map[string]any{fieldName: testNIC1, "bridge": map[string]any{}},
+						map[string]any{fieldName: testNIC2, "bridge": map[string]any{}},
 					}}},
 				},
 			},
@@ -41,8 +41,8 @@ func TestRewireVMNetworksUnmanagedBinding(t *testing.T) {
 		},
 		VMNICs: map[string][]TopologyNIC{
 			"router": {
-				{Name: "nic1", Subnet: "mgmt", MAC: "52:54:00:00:00:01"},
-				{Name: "nic2", Subnet: "lan", MAC: "52:54:00:00:00:02"},
+				{Name: testNIC1, Subnet: "mgmt", MAC: "52:54:00:00:00:01"},
+				{Name: testNIC2, Subnet: "lan", MAC: "52:54:00:00:00:02"},
 			},
 		},
 	}
@@ -58,24 +58,24 @@ func TestRewireVMNetworksUnmanagedBinding(t *testing.T) {
 		if !ok {
 			continue
 		}
-		name, _ := m["name"].(string)
+		name, _ := m[fieldName].(string)
 		byName[name] = m
 	}
 
-	if _, ok := byName["nic1"]["bridge"]; !ok {
+	if _, ok := byName[testNIC1]["bridge"]; !ok {
 		t.Error("managed nic1 should keep core bridge binding")
 	}
-	if _, ok := byName["nic1"]["binding"]; ok {
+	if _, ok := byName[testNIC1]["binding"]; ok {
 		t.Error("managed nic1 should not reference a binding plugin")
 	}
-	binding, ok := byName["nic2"]["binding"].(map[string]any)
+	binding, ok := byName[testNIC2]["binding"].(map[string]any)
 	if !ok {
-		t.Fatalf("unmanaged nic2 should reference a binding plugin, got %#v", byName["nic2"])
+		t.Fatalf("unmanaged nic2 should reference a binding plugin, got %#v", byName[testNIC2])
 	}
-	if binding["name"] != kubevirt.UnmanagedBindingName {
-		t.Errorf("nic2 binding name = %v, want %s", binding["name"], kubevirt.UnmanagedBindingName)
+	if binding[fieldName] != kubevirt.UnmanagedBindingName {
+		t.Errorf("nic2 binding name = %v, want %s", binding[fieldName], kubevirt.UnmanagedBindingName)
 	}
-	if _, ok := byName["nic2"]["bridge"]; ok {
+	if _, ok := byName[testNIC2]["bridge"]; ok {
 		t.Error("unmanaged nic2 should no longer have a bridge binding")
 	}
 

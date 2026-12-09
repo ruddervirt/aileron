@@ -26,7 +26,7 @@ import (
 func EnsureVPC(ctx context.Context, c client.Client, name, namespace string, labels map[string]string) error {
 	existing := &unstructured.Unstructured{}
 	existing.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubeovn.io", Version: "v1", Kind: "Vpc",
+		Group: groupKubeOVN, Version: "v1", Kind: kindVpc,
 	})
 	err := c.Get(ctx, types.NamespacedName{Name: name}, existing)
 	if err == nil {
@@ -56,13 +56,13 @@ func EnsureVPC(ctx context.Context, c client.Client, name, namespace string, lab
 
 	vpc := &unstructured.Unstructured{
 		Object: map[string]any{
-			"apiVersion": "kubeovn.io/v1",
-			"kind":       "Vpc",
-			"metadata": map[string]any{
-				"name":   name,
-				"labels": labelsIface,
+			fieldAPIVersion: apiVersionKubeOVN,
+			fieldKind:       kindVpc,
+			fieldMetadata: map[string]any{
+				fieldName:   name,
+				fieldLabels: labelsIface,
 			},
-			"spec": map[string]any{
+			fieldSpec: map[string]any{
 				"enableExternal": false,
 				"namespaces":     []any{namespace},
 			},
@@ -76,7 +76,7 @@ func EnsureVPC(ctx context.Context, c client.Client, name, namespace string, lab
 func IsVPCReady(ctx context.Context, c client.Client, name string) (bool, error) {
 	vpc := &unstructured.Unstructured{}
 	vpc.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubeovn.io", Version: "v1", Kind: "Vpc",
+		Group: groupKubeOVN, Version: "v1", Kind: kindVpc,
 	})
 	err := c.Get(ctx, types.NamespacedName{Name: name}, vpc)
 	if err != nil {
@@ -91,7 +91,7 @@ func IsVPCReady(ctx context.Context, c client.Client, name string) (bool, error)
 func DeleteVPC(ctx context.Context, c client.Client, name string) error {
 	vpc := &unstructured.Unstructured{}
 	vpc.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubeovn.io", Version: "v1", Kind: "Vpc",
+		Group: groupKubeOVN, Version: "v1", Kind: kindVpc,
 	})
 	vpc.SetName(name)
 

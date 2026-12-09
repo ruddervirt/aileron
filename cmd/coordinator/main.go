@@ -28,6 +28,11 @@ import (
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
+// phaseProvisioning is the coordinator status phase while provisioners run.
+// It is declared here, not in a separate file, because the Dockerfile builds
+// this command from main.go alone.
+const phaseProvisioning = "provisioning"
+
 const (
 	interKeyDelay        = 100 * time.Millisecond
 	keyPressReleaseDelay = 100 * time.Millisecond
@@ -258,7 +263,7 @@ func runProvisioners(ctx context.Context, buildName string, cfg *build.Coordinat
 	}
 
 	writeStatus(ctx, k8sClient, ns, statusCM, build.CoordinatorStatus{
-		Phase:                "provisioning",
+		Phase:                phaseProvisioning,
 		BootCommandsComplete: len(cfg.BootCommands) > 0,
 		ProvisionerResults:   results,
 	})
@@ -278,7 +283,7 @@ func runProvisioners(ctx context.Context, buildName string, cfg *build.Coordinat
 
 		results[i].Status = build.PhaseRunning
 		writeStatus(ctx, k8sClient, ns, statusCM, build.CoordinatorStatus{
-			Phase:                "provisioning",
+			Phase:                phaseProvisioning,
 			BootCommandsComplete: true,
 			ProvisionerResults:   results,
 		})
@@ -342,7 +347,7 @@ func runProvisioners(ctx context.Context, buildName string, cfg *build.Coordinat
 		logProvisionerEvent(buildName, "Provisioner step completed", i, step.Type, step.Name)
 
 		writeStatus(ctx, k8sClient, ns, statusCM, build.CoordinatorStatus{
-			Phase:                "provisioning",
+			Phase:                phaseProvisioning,
 			BootCommandsComplete: true,
 			ProvisionerResults:   results,
 		})
@@ -417,7 +422,7 @@ func runShellStep(
 		return nil
 	}
 
-	preview := strings.SplitN(step.Inline, "\n", 2)[0]
+	preview, _, _ := strings.Cut(step.Inline, "\n")
 	if len(preview) > 80 {
 		preview = preview[:80] + "..."
 	}
@@ -888,7 +893,7 @@ func runHandbuildStep(
 			// Clear the signal and restore provisioning phase.
 			results[stepIndex].Message = ""
 			writeStatus(ctx, k8sClient, ns, statusCM, build.CoordinatorStatus{
-				Phase:                "provisioning",
+				Phase:                phaseProvisioning,
 				BootCommandsComplete: true,
 				ProvisionerResults:   results,
 			})

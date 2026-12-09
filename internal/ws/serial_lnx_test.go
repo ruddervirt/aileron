@@ -80,10 +80,13 @@ func TestWaitForPromptWithRegex_HonorsFullTotalTimeout(t *testing.T) {
 	sendAfter := oldBuggyCeiling + 80*time.Millisecond
 
 	srv, _ := fakePromptServer(t, prompt, sendAfter)
+	// Start the clock before dialing: the server's sendAfter timer starts at
+	// the websocket upgrade, so measuring from after the dial can come in a
+	// few ms under sendAfter even though the prompt was waited for.
+	start := time.Now()
 	console := dialTestConsole(t, srv)
 	defer console.Close()
 
-	start := time.Now()
 	_, _, err := waitForPromptWithRegex(console, linuxPromptRe, totalTimeout, wakeDelay)
 	elapsed := time.Since(start)
 

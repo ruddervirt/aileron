@@ -61,9 +61,9 @@ func DefaultDisks(vmSpec *v1alpha1.BuildVM) []v1alpha1.BuildDisk {
 		return vmSpec.Disks
 	}
 	return []v1alpha1.BuildDisk{{
-		Name: "rootdisk",
+		Name: rootDiskName,
 		Size: resource.MustParse("20Gi"),
-		Bus:  "virtio",
+		Bus:  busVirtio,
 	}}
 }
 

@@ -82,7 +82,7 @@ func EnsureCoordinatorConfigMap(ctx context.Context, c client.Client, build *v1a
 				LabelBuildID:        buildID,
 				LabelBuild:          build.Name,
 				LabelBuildNamespace: build.Namespace,
-				LabelComponent:      "coordinator",
+				LabelComponent:      componentCoordinator,
 			},
 		},
 		Data: map[string]string{
@@ -189,7 +189,7 @@ func EnsureCoordinatorJob(ctx context.Context, c client.Client, build *v1alpha1.
 				LabelBuild:          build.Name,
 				LabelBuildNamespace: build.Namespace,
 				LabelVM:             vmSpec.Name,
-				LabelComponent:      "coordinator",
+				LabelComponent:      componentCoordinator,
 			},
 		},
 		Spec: batchv1.JobSpec{
@@ -199,7 +199,7 @@ func EnsureCoordinatorJob(ctx context.Context, c client.Client, build *v1alpha1.
 				ObjectMeta: metav1.ObjectMeta{
 					Labels: map[string]string{
 						LabelBuildID:   buildID,
-						LabelComponent: "coordinator",
+						LabelComponent: componentCoordinator,
 					},
 				},
 				Spec: corev1.PodSpec{
@@ -208,7 +208,7 @@ func EnsureCoordinatorJob(ctx context.Context, c client.Client, build *v1alpha1.
 					ImagePullSecrets:   pullSecrets,
 					Containers: []corev1.Container{
 						{
-							Name:  "coordinator",
+							Name:  componentCoordinator,
 							Image: coordinatorImage(),
 							// Always: the manager deploys with pullPolicy Always
 							// too; IfNotPresent left stale same-tag coordinator
@@ -316,7 +316,7 @@ func failedCoordinatorPodTail(ctx context.Context, c client.Client, restConfig *
 
 	tail := int64(20)
 	req := clientset.CoreV1().Pods(ns).GetLogs(pod.Name, &corev1.PodLogOptions{
-		Container: "coordinator",
+		Container: componentCoordinator,
 		TailLines: &tail,
 	})
 	rc, err := req.Stream(ctx)

@@ -31,7 +31,7 @@ func (s *VMShutdown) HandleVM(ctx context.Context, build *v1alpha1.VirtualMachin
 	buildNS := buildNamespace(build)
 	vmi := &unstructured.Unstructured{}
 	vmi.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineInstance",
+		Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachineInstance,
 	})
 	err := s.Client.Get(ctx, types.NamespacedName{Name: vmName, Namespace: buildNS}, vmi)
 	if errors.IsNotFound(err) {
@@ -49,7 +49,7 @@ func (s *VMShutdown) HandleVM(ctx context.Context, build *v1alpha1.VirtualMachin
 	// Stop the VM.
 	vm := &unstructured.Unstructured{}
 	vm.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine",
+		Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine,
 	})
 	err = s.Client.Get(ctx, types.NamespacedName{Name: vmName, Namespace: buildNS}, vm)
 	if err != nil {

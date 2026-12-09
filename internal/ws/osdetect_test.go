@@ -15,12 +15,12 @@ func TestDetectGuestOS(t *testing.T) {
 		want     string
 	}{
 		// The real snapshot from the ns-yblv4po3ynw08q5-client grade failure.
-		{"sac prompt", "\r\nSAC>\r\nSAC>", "windows"},
-		{"sac with nuls", "\x00S\x00AC> ", "windows"},
-		{"windows version banner", "Microsoft Windows [Version 10.0.20348.1]", "windows"},
-		{"linux login", "\r\nlocalhost login: ", "linux"},
-		{"linux none login", "(none) login: ", "linux"},
-		{"linux banner", "Debian GNU/Linux 12", "linux"},
+		{"sac prompt", "\r\nSAC>\r\nSAC>", osWindows},
+		{"sac with nuls", "\x00S\x00AC> ", osWindows},
+		{"windows version banner", "Microsoft Windows [Version 10.0.20348.1]", osWindows},
+		{"linux login", "\r\nlocalhost login: ", osLinux},
+		{"linux none login", "(none) login: ", osLinux},
+		{"linux banner", "Debian GNU/Linux 12", osLinux},
 		{"shell prompt only is ambiguous", "root@host:~# ", ""},
 		{"empty", "", ""},
 	}

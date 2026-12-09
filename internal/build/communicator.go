@@ -179,7 +179,7 @@ func (c *SSHCommunicator) RunCommandStreaming(
 		_ = session.Close()
 		_ = client.Close()
 		// Drain reader goroutines so onLine isn't invoked after we return.
-		<-waitDone
+		<-waitDone //nolint:errcheck // session was closed above; its Wait error is expected
 		return buf.String(), fmt.Errorf("command %q cancelled: %w", command, ctx.Err())
 	}
 }

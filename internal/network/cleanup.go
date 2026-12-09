@@ -16,8 +16,8 @@ import (
 // KubeOVN GVKs used during build teardown. VPCs and Subnets are cluster-scoped;
 // VpcEgressGateways are namespaced (see vpcEgressGatewayGVK in egress.go).
 var (
-	vpcGVK    = schema.GroupVersionKind{Group: "kubeovn.io", Version: "v1", Kind: "Vpc"}
-	subnetGVK = schema.GroupVersionKind{Group: "kubeovn.io", Version: "v1", Kind: "Subnet"}
+	vpcGVK    = schema.GroupVersionKind{Group: groupKubeOVN, Version: "v1", Kind: kindVpc}
+	subnetGVK = schema.GroupVersionKind{Group: groupKubeOVN, Version: "v1", Kind: kindSubnet}
 )
 
 // listNamesByLabel lists objects of the given kind matching the label selector

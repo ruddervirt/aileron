@@ -21,7 +21,7 @@ func TestParseNamespacedName(t *testing.T) {
 		wantErr bool
 	}{
 		{"images/my-dv", "images", "my-dv", false},
-		{"default/output-vol", "default", "output-vol", false},
+		{"default/output-vol", testDefaultName, "output-vol", false},
 		{"no-slash", "", "", true},
 		{"a/b/c", "a", "b/c", false}, // first slash wins
 	}
@@ -51,16 +51,16 @@ func sourceCacheDV(name string, transitioned time.Time, phase string, runningCon
 	dv.SetGroupVersionKind(dvGVK)
 	dv.SetName(name)
 	dv.SetNamespace("op-ns")
-	status := map[string]any{"phase": phase}
+	status := map[string]any{fieldPhase: phase}
 	if runningCond != nil {
-		status["conditions"] = []any{
+		status[fieldConditions] = []any{
 			map[string]any{
-				"type": "Running", "status": runningCond[0], "reason": runningCond[1],
-				"message": "connection refused", "lastTransitionTime": transitioned.UTC().Format(time.RFC3339),
+				fieldType: dvConditionRunning, fieldStatus: runningCond[0], fieldReason: runningCond[1],
+				fieldMessage: "connection refused", "lastTransitionTime": transitioned.UTC().Format(time.RFC3339),
 			},
 		}
 	}
-	dv.Object["status"] = status
+	dv.Object[fieldStatus] = status
 	return dv
 }
 
@@ -71,10 +71,10 @@ func sourceCacheDV(name string, transitioned time.Time, phase string, runningCon
 // fast past the grace period instead of polling forever.
 func TestSourceImporter_EnsureCacheDV_FailsFastOnStalledImport(t *testing.T) {
 	old := time.Now().Add(-10 * time.Minute)
-	dv := sourceCacheDV("src-deadurl", old, "ImportInProgress", []string{"False", "Error"})
+	dv := sourceCacheDV("src-deadurl", old, "ImportInProgress", []string{conditionStatusFalse, dvReasonError})
 
 	cl := fake.NewClientBuilder().WithScheme(isoScheme(t)).WithObjects(dv).Build()
-	s := &SourceImporter{Client: cl, OperatorNS: "op-ns"}
+	s := &SourceImporter{Client: cl, OperatorNS: testOperatorNS}
 
 	_, err := s.ensureCacheDV(context.Background(), &v1alpha1.BuildVM{}, &resolvedSource{}, "src-deadurl", "op-ns")
 	if err == nil {
@@ -87,10 +87,10 @@ func TestSourceImporter_EnsureCacheDV_FailsFastOnStalledImport(t *testing.T) {
 // must not fail immediately.
 func TestSourceImporter_EnsureCacheDV_StillWaitingWithinGracePeriod(t *testing.T) {
 	fresh := time.Now()
-	dv := sourceCacheDV("src-fresh", fresh, "ImportInProgress", []string{"False", "Error"})
+	dv := sourceCacheDV("src-fresh", fresh, "ImportInProgress", []string{conditionStatusFalse, dvReasonError})
 
 	cl := fake.NewClientBuilder().WithScheme(isoScheme(t)).WithObjects(dv).Build()
-	s := &SourceImporter{Client: cl, OperatorNS: "op-ns"}
+	s := &SourceImporter{Client: cl, OperatorNS: testOperatorNS}
 
 	ready, err := s.ensureCacheDV(context.Background(), &v1alpha1.BuildVM{}, &resolvedSource{}, "src-fresh", "op-ns")
 	if err != nil {
@@ -109,17 +109,17 @@ func sourceCacheCleanupDV(name string, lastUsed time.Time, phase string, running
 	dv.SetGroupVersionKind(dvGVK)
 	dv.SetName(name)
 	dv.SetNamespace("op-ns")
-	dv.SetLabels(map[string]string{"ruddervirt.io/source-cache": "true"})
+	dv.SetLabels(map[string]string{"ruddervirt.io/source-cache": valueTrue})
 	dv.SetAnnotations(map[string]string{
 		"ruddervirt.io/source-last-used": lastUsed.UTC().Format(time.RFC3339),
 	})
-	status := map[string]any{"phase": phase}
+	status := map[string]any{fieldPhase: phase}
 	if runningCond != nil {
-		status["conditions"] = []any{
-			map[string]any{"type": "Running", "status": runningCond[0], "reason": runningCond[1]},
+		status[fieldConditions] = []any{
+			map[string]any{fieldType: dvConditionRunning, fieldStatus: runningCond[0], fieldReason: runningCond[1]},
 		}
 	}
-	dv.Object["status"] = status
+	dv.Object[fieldStatus] = status
 	return dv
 }
 
@@ -149,17 +149,17 @@ func TestCleanupExpiredSourceCaches(t *testing.T) {
 		},
 		{
 			name:    "expired stalled import (Running=False/Error) → reaped",
-			dv:      sourceCacheCleanupDV("src-c", expired, "ImportInProgress", []string{"False", "Error"}),
+			dv:      sourceCacheCleanupDV("src-c", expired, "ImportInProgress", []string{conditionStatusFalse, dvReasonError}),
 			deleted: true,
 		},
 		{
 			name:    "expired but actively downloading (Running=True) → kept",
-			dv:      sourceCacheCleanupDV("src-d", expired, "ImportInProgress", []string{"True", "Pod is running"}),
+			dv:      sourceCacheCleanupDV("src-d", expired, "ImportInProgress", []string{conditionStatusTrue, testPodRunningMsg}),
 			deleted: false,
 		},
 		{
 			name:    "fresh stalled import → kept until TTL",
-			dv:      sourceCacheCleanupDV("src-e", fresh, "ImportInProgress", []string{"False", "Error"}),
+			dv:      sourceCacheCleanupDV("src-e", fresh, "ImportInProgress", []string{conditionStatusFalse, dvReasonError}),
 			deleted: false,
 		},
 	}
@@ -167,7 +167,7 @@ func TestCleanupExpiredSourceCaches(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			cl := fake.NewClientBuilder().WithScheme(isoScheme(t)).WithObjects(tc.dv).Build()
-			s := &SourceImporter{Client: cl, OperatorNS: "op-ns"}
+			s := &SourceImporter{Client: cl, OperatorNS: testOperatorNS}
 
 			if err := s.CleanupExpiredSourceCaches(context.Background(), "op-ns", 24*time.Hour); err != nil {
 				t.Fatalf("CleanupExpiredSourceCaches: %v", err)
@@ -175,7 +175,7 @@ func TestCleanupExpiredSourceCaches(t *testing.T) {
 
 			got := &unstructured.Unstructured{}
 			got.SetGroupVersionKind(dvGVK)
-			err := cl.Get(context.Background(), types.NamespacedName{Name: tc.dv.GetName(), Namespace: "op-ns"}, got)
+			err := cl.Get(context.Background(), types.NamespacedName{Name: tc.dv.GetName(), Namespace: testOperatorNS}, got)
 			gone := err != nil
 			if gone != tc.deleted {
 				t.Errorf("DV deleted = %v, want %v (get err: %v)", gone, tc.deleted, err)

@@ -27,7 +27,7 @@ func phaseMetricsScheme(t *testing.T) *runtime.Scheme {
 // hook in failBuild, the centralized failure path for VirtualMachineBuild.
 func TestFailBuild_IncrementsPhaseTransitionMetric(t *testing.T) {
 	vmBuild := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "ns1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: testNS1},
 		Status:     v1alpha1.VirtualMachineBuildStatus{Phase: v1alpha1.BuildPhaseBuilding},
 	}
 	c := fake.NewClientBuilder().
@@ -50,7 +50,7 @@ func TestFailBuild_IncrementsPhaseTransitionMetric(t *testing.T) {
 // hook in failClone, the centralized failure path for VirtualMachineClone.
 func TestFailClone_IncrementsPhaseTransitionMetric(t *testing.T) {
 	vmClone := &v1alpha1.VirtualMachineClone{
-		ObjectMeta: metav1.ObjectMeta{Name: "c1", Namespace: "ns1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "c1", Namespace: testNS1},
 		Status:     v1alpha1.VirtualMachineCloneStatus{Phase: v1alpha1.ClonePhaseVMProvisioning},
 	}
 	c := fake.NewClientBuilder().

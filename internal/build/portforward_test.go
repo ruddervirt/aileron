@@ -20,7 +20,7 @@ func vmiWithInterface(name, namespace, ifaceName, ipAddress string, ipAddresses 
 	vmi.SetName(name)
 	vmi.SetNamespace(namespace)
 
-	iface := map[string]any{"name": ifaceName}
+	iface := map[string]any{fieldName: ifaceName}
 	if ipAddress != "" {
 		iface["ipAddress"] = ipAddress
 	}
@@ -41,14 +41,14 @@ func TestGetVMIPFromVMI_PrefersIPv4OverLinkLocalIPv6(t *testing.T) {
 	// ipAddress, but the ipAddresses list already carried the real IPv4
 	// address too. GetVMIPFromVMI must prefer that IPv4 address.
 	vmi := vmiWithInterface("debian", "vm-test", "eth0", "fe80::5054:ff:fe4d:be25",
-		[]string{"10.0.1.4", "fe80::5054:ff:fe4d:be25"})
+		[]string{testVMIPv4, "fe80::5054:ff:fe4d:be25"})
 	cl := fake.NewClientBuilder().WithScheme(vmiScheme(t)).WithObjects(vmi).Build()
 
 	ip, err := GetVMIPFromVMI(context.Background(), cl, "debian", "vm-test", "eth0")
 	if err != nil {
 		t.Fatalf("GetVMIPFromVMI: %v", err)
 	}
-	if ip != "10.0.1.4" {
+	if ip != testVMIPv4 {
 		t.Errorf("ip = %q, want 10.0.1.4 (must not select the link-local address)", ip)
 	}
 }
@@ -78,7 +78,7 @@ func TestGetVMIPFromVMI_FallsBackToSingularIPAddress(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetVMIPFromVMI: %v", err)
 	}
-	if ip != "10.0.1.4" {
+	if ip != testVMIPv4 {
 		t.Errorf("ip = %q, want 10.0.1.4", ip)
 	}
 }
@@ -89,11 +89,11 @@ func TestFirstUsableIP(t *testing.T) {
 		addrs []string
 		want  string
 	}{
-		{"ipv4 preferred over link-local ipv6", []string{"fe80::1", "10.0.1.4"}, "10.0.1.4"},
-		{"link-local ipv6 only", []string{"fe80::1"}, ""},
-		{"ipv4 preferred over routable ipv6", []string{"2001:db8::1", "10.0.1.4"}, "10.0.1.4"},
-		{"routable ipv6 only", []string{"2001:db8::1"}, "2001:db8::1"},
-		{"garbage skipped", []string{"not-an-ip", "10.0.1.4"}, "10.0.1.4"},
+		{"ipv4 preferred over link-local ipv6", []string{testLinkLocalIPv6, testVMIPv4}, testVMIPv4},
+		{"link-local ipv6 only", []string{testLinkLocalIPv6}, ""},
+		{"ipv4 preferred over routable ipv6", []string{testRoutableIPv6, testVMIPv4}, testVMIPv4},
+		{"routable ipv6 only", []string{testRoutableIPv6}, testRoutableIPv6},
+		{"garbage skipped", []string{"not-an-ip", testVMIPv4}, testVMIPv4},
 		{"empty", nil, ""},
 	}
 	for _, c := range cases {

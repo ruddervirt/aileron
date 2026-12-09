@@ -17,7 +17,7 @@ import (
 )
 
 var dvGVK = schema.GroupVersionKind{
-	Group: "cdi.kubevirt.io", Version: "v1beta1", Kind: "DataVolume",
+	Group: groupCDI, Version: versionCDI, Kind: kindDataVolume,
 }
 
 // DefaultISOCacheTTL is how long an unused — or never-completed — cached ISO
@@ -122,20 +122,20 @@ func (iso *ISOImporter) ensureCloneDV(ctx context.Context, build *v1alpha1.Virtu
 		LabelVM:                   vmSpec.Name,
 		"ruddervirt.io/iso-clone": valueTrue,
 	})
-	dv.Object["spec"] = map[string]any{
-		"storage": map[string]any{
-			"resources": map[string]any{
-				"requests": map[string]any{
-					"storage": "10Gi",
+	dv.Object[fieldSpec] = map[string]any{
+		fieldStorage: map[string]any{
+			fieldResources: map[string]any{
+				fieldRequests: map[string]any{
+					fieldStorage: "10Gi",
 				},
 			},
-			"volumeMode":  "Filesystem",
-			"accessModes": []any{"ReadWriteOnce"},
+			fieldVolumeMode: volumeModeFilesystem,
+			"accessModes":   []any{"ReadWriteOnce"},
 		},
-		"source": map[string]any{
-			"pvc": map[string]any{
-				"name":      sourceName,
-				"namespace": sourceNS,
+		fieldSource: map[string]any{
+			fieldPVC: map[string]any{
+				fieldName:      sourceName,
+				fieldNamespace: sourceNS,
 			},
 		},
 	}
@@ -210,21 +210,21 @@ func (iso *ISOImporter) buildISODataVolume(namespace, name string, isoSpec *v1al
 	// No owner references — ISOs are shared cached resources.
 
 	spec := map[string]any{
-		"storage": map[string]any{
-			"resources": map[string]any{
-				"requests": map[string]any{
-					"storage": "10Gi",
+		fieldStorage: map[string]any{
+			fieldResources: map[string]any{
+				fieldRequests: map[string]any{
+					fieldStorage: "10Gi",
 				},
 			},
-			"volumeMode":  "Filesystem",
-			"accessModes": []any{"ReadWriteOnce"},
+			fieldVolumeMode: volumeModeFilesystem,
+			"accessModes":   []any{"ReadWriteOnce"},
 		},
-		"source": map[string]any{
-			"http": map[string]any{"url": isoSpec.URL},
+		fieldSource: map[string]any{
+			schemeHTTP: map[string]any{fieldURL: isoSpec.URL},
 		},
 	}
 
-	dv.Object["spec"] = spec
+	dv.Object[fieldSpec] = spec
 	return dv
 }
 
@@ -233,7 +233,7 @@ func (iso *ISOImporter) CleanupExpiredISOs(ctx context.Context, namespace string
 	logger := log.FromContext(ctx)
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "cdi.kubevirt.io", Version: "v1beta1", Kind: "DataVolumeList",
+		Group: groupCDI, Version: versionCDI, Kind: kindDataVolumeList,
 	})
 
 	if err := iso.Client.List(ctx, list,
@@ -298,10 +298,10 @@ func importStalled(dv *unstructured.Unstructured) bool {
 	conditions, _, _ := unstructured.NestedSlice(dv.Object, "status", "conditions")
 	for _, item := range conditions {
 		cond, ok := item.(map[string]any)
-		if !ok || cond["type"] != PhaseRunning {
+		if !ok || cond[fieldType] != PhaseRunning {
 			continue
 		}
-		return cond["status"] == conditionStatusFalse && cond["reason"] == "Error"
+		return cond[fieldStatus] == conditionStatusFalse && cond[fieldReason] == dvReasonError
 	}
 	return false
 }
@@ -328,10 +328,10 @@ func cacheImportError(dv *unstructured.Unstructured) error {
 	conditions, _, _ := unstructured.NestedSlice(dv.Object, "status", "conditions")
 	for _, item := range conditions {
 		cond, ok := item.(map[string]any)
-		if !ok || cond["type"] != PhaseRunning {
+		if !ok || cond[fieldType] != PhaseRunning {
 			continue
 		}
-		if cond["status"] != conditionStatusFalse || cond["reason"] != "Error" {
+		if cond[fieldStatus] != conditionStatusFalse || cond[fieldReason] != dvReasonError {
 			return nil
 		}
 		since := time.Now()

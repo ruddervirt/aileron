@@ -40,17 +40,17 @@ func newTestServerAndClient(t *testing.T, objs ...client.Object) (*httptest.Serv
 // for idiomorph to preserve open <details>/scroll/focus state across polls.
 func TestUIBuildsFragmentHasStableIDs(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-simple", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: testSimpleBuild, Namespace: testOperatorNS},
 		Status: v1alpha1.VirtualMachineBuildStatus{
 			Phase:          testPhaseSucceeded,
-			BuildID:        "vm-abc123",
-			BuildNamespace: "vm-abc123",
+			BuildID:        testBuildID,
+			BuildNamespace: testBuildID,
 			VMStatuses: []v1alpha1.VMBuildStatus{{
-				Name:   "builder",
+				Name:   testVMBuilder,
 				Phase:  testPhaseSucceeded,
-				VMName: "vm-abc123-builder",
+				VMName: testBuilderVM,
 				ProvisionerResults: []v1alpha1.ProvisionerResult{
-					{Index: 0, Type: "shell", Name: "hello", Status: testPhaseSucceeded, Duration: &metav1.Duration{Duration: 3 * time.Second}},
+					{Index: 0, Type: testStepShell, Name: testHello, Status: testPhaseSucceeded, Duration: &metav1.Duration{Duration: 3 * time.Second}},
 				},
 			}},
 		},
@@ -176,7 +176,7 @@ spec:
 // resulting (now-empty) panel rather than a bare 204.
 func TestUIDeleteBuildRerendersPanel(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-simple", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: testSimpleBuild, Namespace: testOperatorNS},
 	}
 	ts := newTestServer(t, build)
 	defer ts.Close()
@@ -228,7 +228,7 @@ func TestUICreateCloneFromForm(t *testing.T) {
 
 	resp, err := http.PostForm(ts.URL+"/ui/clones", map[string][]string{
 		"name":         {"my-clone"},
-		"templateName": {"test-simple"},
+		"templateName": {testSimpleBuild},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -274,7 +274,7 @@ func TestUICreateCloneGeneratesName(t *testing.T) {
 	ts := newTestServer(t)
 	defer ts.Close()
 
-	resp, err := http.PostForm(ts.URL+"/ui/clones", map[string][]string{"templateName": {"test-simple"}})
+	resp, err := http.PostForm(ts.URL+"/ui/clones", map[string][]string{"templateName": {testSimpleBuild}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,12 +298,12 @@ var generatedCloneNameRE = regexp.MustCompile(`id="clone-ns-[a-z][a-z0-9]{23}"`)
 func TestUIGradesFragmentRendersQueuePosition(t *testing.T) {
 	pos := int32(3)
 	grade := &v1alpha1.GradeRequest{
-		ObjectMeta: metav1.ObjectMeta{Name: "grade-sample", Namespace: "ruddervirt-system"},
-		Spec:       v1alpha1.GradeRequestSpec{Namespace: "ns-example"},
+		ObjectMeta: metav1.ObjectMeta{Name: "grade-sample", Namespace: testOperatorNS},
+		Spec:       v1alpha1.GradeRequestSpec{Namespace: testNSExample},
 		Status: v1alpha1.GradeRequestStatus{
 			Phase: v1alpha1.GradeRequestPhaseRunning,
 			VMStatuses: []v1alpha1.GradeVMStatus{
-				{Name: "clone-simple-builder", Phase: "Queued", QueuePosition: &pos},
+				{Name: testCloneSimpleBuilder, Phase: "Queued", QueuePosition: &pos},
 			},
 		},
 	}
@@ -330,12 +330,12 @@ func TestUIGradesFragmentRendersQueuePosition(t *testing.T) {
 // stopped VM has nothing to connect to.
 func TestUIBuildsFragmentHidesConsoleWhenNotRunning(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-simple", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: testSimpleBuild, Namespace: testOperatorNS},
 		Status: v1alpha1.VirtualMachineBuildStatus{
-			Phase:          "Building",
-			BuildID:        "vm-abc123",
-			BuildNamespace: "vm-abc123",
-			VMStatuses:     []v1alpha1.VMBuildStatus{{Name: "builder", VMName: "vm-abc123-builder"}},
+			Phase:          testPhaseBuilding,
+			BuildID:        testBuildID,
+			BuildNamespace: testBuildID,
+			VMStatuses:     []v1alpha1.VMBuildStatus{{Name: testVMBuilder, VMName: testBuilderVM}},
 		},
 	}
 	ts := newTestServer(t, build) // no VirtualMachineInstance fixture: not running
@@ -357,22 +357,22 @@ func TestUIBuildsFragmentHidesConsoleWhenNotRunning(t *testing.T) {
 // console link) for a stopped one.
 func TestUIClonesPanelShowsPhaseAndConsoleLinks(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "module", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: testModule, Namespace: testOperatorNS},
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			VMs: []v1alpha1.BuildVM{
-				{Name: "run-vm", Communicator: v1alpha1.BuildCommunicator{SSHUsername: "debian"}},
+				{Name: testRunVM, Communicator: v1alpha1.BuildCommunicator{SSHUsername: "debian"}},
 				{Name: "stop-vm", Communicator: v1alpha1.BuildCommunicator{SSHUsername: "debian"}},
 			},
 		},
 	}
 	clone := &v1alpha1.VirtualMachineClone{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-clone", Namespace: "ruddervirt-system"},
-		Spec:       v1alpha1.VirtualMachineCloneSpec{TemplateName: "module"},
+		ObjectMeta: metav1.ObjectMeta{Name: testCloneName, Namespace: testOperatorNS},
+		Spec:       v1alpha1.VirtualMachineCloneSpec{TemplateName: testModule},
 		Status: v1alpha1.VirtualMachineCloneStatus{
-			Phase:          "Ready",
-			CloneNamespace: "ns-abc123",
+			Phase:          phaseReady,
+			CloneNamespace: testCloneID,
 			VMStatuses: []v1alpha1.ClonedVMStatus{
-				{Name: "run-vm", Ready: true},
+				{Name: testRunVM, Ready: true},
 				{Name: "stop-vm", Ready: true},
 			},
 		},
@@ -421,8 +421,8 @@ func TestUIClonesPanelShowsPhaseAndConsoleLinks(t *testing.T) {
 // spec.runStrategy to Always and renders the power widget.
 func TestUIStartCloneVM(t *testing.T) {
 	clone := &v1alpha1.VirtualMachineClone{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-clone", Namespace: "ruddervirt-system"},
-		Status:     v1alpha1.VirtualMachineCloneStatus{CloneNamespace: "ns-abc123"},
+		ObjectMeta: metav1.ObjectMeta{Name: testCloneName, Namespace: testOperatorNS},
+		Status:     v1alpha1.VirtualMachineCloneStatus{CloneNamespace: testCloneID},
 	}
 	ts, c := newTestServerAndClient(t, clone, stoppedVM("run-vm"))
 	defer ts.Close()
@@ -444,8 +444,8 @@ func TestUIStartCloneVM(t *testing.T) {
 	}
 
 	var vm unstructured.Unstructured
-	vm.SetGroupVersionKind(schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine"})
-	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "ns-abc123", Name: "run-vm"}, &vm); err != nil {
+	vm.SetGroupVersionKind(schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine})
+	if err := c.Get(context.Background(), client.ObjectKey{Namespace: testCloneID, Name: testRunVM}, &vm); err != nil {
 		t.Fatal(err)
 	}
 	strategy, _, _ := unstructured.NestedString(vm.Object, "spec", "runStrategy")
@@ -459,8 +459,8 @@ func TestUIStartCloneVM(t *testing.T) {
 // plain VMI-running check would miss.
 func TestUICloneVMPowerPhases(t *testing.T) {
 	clone := &v1alpha1.VirtualMachineClone{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-clone", Namespace: "ruddervirt-system"},
-		Status:     v1alpha1.VirtualMachineCloneStatus{CloneNamespace: "ns-abc123"},
+		ObjectMeta: metav1.ObjectMeta{Name: testCloneName, Namespace: testOperatorNS},
+		Status:     v1alpha1.VirtualMachineCloneStatus{CloneNamespace: testCloneID},
 	}
 
 	runningVM := stoppedVM("running-vm")
@@ -529,7 +529,7 @@ func TestUIBuildsSortedAndPaginated(t *testing.T) {
 		objs = append(objs, &v1alpha1.VirtualMachineBuild{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:              fmtBuildName(i),
-				Namespace:         "ruddervirt-system",
+				Namespace:         testOperatorNS,
 				CreationTimestamp: metav1.NewTime(base.Add(time.Duration(i) * time.Minute)),
 			},
 		})

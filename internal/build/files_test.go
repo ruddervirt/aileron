@@ -32,12 +32,12 @@ func floppyCleanupScheme(t *testing.T) *runtime.Scheme {
 
 func floppyCleanupFixtures() (*v1alpha1.VirtualMachineBuild, *v1alpha1.BuildVM, *corev1.PersistentVolumeClaim) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld", Namespace: "default"},
+		ObjectMeta: metav1.ObjectMeta{Name: capBuildID, Namespace: testDefaultName},
 		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "bld123", BuildNamespace: "ns"},
 	}
 	vmSpec := &v1alpha1.BuildVM{
-		Name:   "installer",
-		Floppy: &v1alpha1.Floppy{Files: []v1alpha1.FloppyFileRef{{Name: "Autounattend.xml"}}},
+		Name:   testVMInstaller,
+		Floppy: &v1alpha1.Floppy{Files: []v1alpha1.FloppyFileRef{{Name: testAutounattendFile}}},
 	}
 	efiPVC := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{
@@ -86,7 +86,7 @@ func TestEnsureFloppyCleanup_CreatesJob(t *testing.T) {
 	if len(container.Command) < 3 || container.Command[2] != "rm -f /efi/floppy.img" {
 		t.Errorf("cleanup Job command = %v, want rm -f /efi/floppy.img", container.Command)
 	}
-	if len(container.VolumeMounts) != 1 || container.VolumeMounts[0].MountPath != "/efi" {
+	if len(container.VolumeMounts) != 1 || container.VolumeMounts[0].MountPath != efiMountPath {
 		t.Errorf("cleanup Job volume mounts = %v, want a single /efi mount", container.VolumeMounts)
 	}
 

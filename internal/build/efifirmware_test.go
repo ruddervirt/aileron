@@ -25,8 +25,8 @@ import (
 // cmd/sidecar/main.go — floppy injection is gated by file presence instead).
 func TestBuildHookSidecarsAnnotation_NeverEmitsFloppyArg(t *testing.T) {
 	vmSpec := &v1alpha1.BuildVM{
-		Name:   "installer",
-		Floppy: &v1alpha1.Floppy{Files: []v1alpha1.FloppyFileRef{{Name: "Autounattend.xml"}}},
+		Name:   testVMInstaller,
+		Floppy: &v1alpha1.Floppy{Files: []v1alpha1.FloppyFileRef{{Name: testAutounattendFile}}},
 	}
 
 	got, err := BuildHookSidecarsAnnotation("bld123", vmSpec)
@@ -61,7 +61,7 @@ func TestBuildHookSidecarsAnnotation_NoHookWithoutEFIOrFloppy(t *testing.T) {
 
 func efiPVCFor() *corev1.PersistentVolumeClaim {
 	return &corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld-webserver-efivars", Namespace: "vm-bld"},
+		ObjectMeta: metav1.ObjectMeta{Name: testWebserverEFIVars, Namespace: testVMNamespace},
 	}
 }
 
@@ -89,14 +89,14 @@ func TestOwnEFIPVCByVM_SetsOwnerReference(t *testing.T) {
 	}
 
 	got := &corev1.PersistentVolumeClaim{}
-	if err := cl.Get(context.Background(), types.NamespacedName{Name: "bld-webserver-efivars", Namespace: "vm-bld"}, got); err != nil {
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: testWebserverEFIVars, Namespace: testVMNamespace}, got); err != nil {
 		t.Fatal(err)
 	}
 	if len(got.OwnerReferences) != 1 {
 		t.Fatalf("ownerReferences = %v, want exactly 1", got.OwnerReferences)
 	}
 	ref := got.OwnerReferences[0]
-	if ref.Kind != "VirtualMachine" || ref.Name != "bld-webserver" || ref.UID != testVMUID {
+	if ref.Kind != kindVirtualMachine || ref.Name != testWebserverVMName || ref.UID != testVMUID {
 		t.Errorf("ownerReference = %+v, want VirtualMachine/bld-webserver/vm-uid-1", ref)
 	}
 	if ref.Controller == nil || !*ref.Controller {
@@ -137,7 +137,7 @@ func TestOwnEFIPVCByVM_Idempotent(t *testing.T) {
 	}
 
 	got := &corev1.PersistentVolumeClaim{}
-	if err := base.Get(context.Background(), types.NamespacedName{Name: "bld-webserver-efivars", Namespace: "vm-bld"}, got); err != nil {
+	if err := base.Get(context.Background(), types.NamespacedName{Name: testWebserverEFIVars, Namespace: testVMNamespace}, got); err != nil {
 		t.Fatal(err)
 	}
 	if len(got.OwnerReferences) != 1 {
@@ -160,8 +160,8 @@ func TestOwnEFIPVCByVM_ReplacesStaleOwnerOnVMReplacement(t *testing.T) {
 	pvc := efiPVCFor()
 	pvc.OwnerReferences = []metav1.OwnerReference{{
 		APIVersion:         "kubevirt.io/v1",
-		Kind:               "VirtualMachine",
-		Name:               "bld-webserver",
+		Kind:               kindVirtualMachine,
+		Name:               testWebserverVMName,
 		UID:                "vm-uid-OLD",
 		Controller:         new(true),
 		BlockOwnerDeletion: new(true),
@@ -179,7 +179,7 @@ func TestOwnEFIPVCByVM_ReplacesStaleOwnerOnVMReplacement(t *testing.T) {
 	}
 
 	got := &corev1.PersistentVolumeClaim{}
-	if err := cl.Get(context.Background(), types.NamespacedName{Name: "bld-webserver-efivars", Namespace: "vm-bld"}, got); err != nil {
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: testWebserverEFIVars, Namespace: testVMNamespace}, got); err != nil {
 		t.Fatal(err)
 	}
 	if len(got.OwnerReferences) != 1 {

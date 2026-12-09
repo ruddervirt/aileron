@@ -34,7 +34,7 @@ func TestSelectSnapshotClass(t *testing.T) {
 		{
 			name: "aileron mark beats default and unmarked",
 			candidates: []snapClassInfo{
-				{name: "def", isDefault: true},
+				{name: testDef, isDefault: true},
 				{name: "picked", aileronMarked: true},
 				{name: "plain"},
 			},
@@ -44,26 +44,26 @@ func TestSelectSnapshotClass(t *testing.T) {
 			name: "default used when no aileron mark",
 			candidates: []snapClassInfo{
 				{name: "plain"},
-				{name: "def", isDefault: true},
+				{name: testDef, isDefault: true},
 			},
-			wantName: "def",
+			wantName: testDef,
 		},
 		{
 			name: "multiple aileron-marked -> sorted first, ambiguous",
 			candidates: []snapClassInfo{
 				{name: "zeta", aileronMarked: true},
-				{name: "alpha", aileronMarked: true},
+				{name: testAlpha, aileronMarked: true},
 			},
-			wantName:      "alpha",
+			wantName:      testAlpha,
 			wantAmbiguous: true,
 		},
 		{
 			name: "multiple unmarked -> sorted first, ambiguous",
 			candidates: []snapClassInfo{
 				{name: "beta"},
-				{name: "alpha"},
+				{name: testAlpha},
 			},
-			wantName:      "alpha",
+			wantName:      testAlpha,
 			wantAmbiguous: true,
 		},
 		{
@@ -95,7 +95,7 @@ const testDriver = "rook-ceph.rbd.csi.ceph.com"
 func snapClass(name, driver string, anns map[string]string) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{}
 	u.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshotClass",
+		Group: groupSnapshot, Version: "v1", Kind: "VolumeSnapshotClass",
 	})
 	u.SetName(name)
 	if len(anns) > 0 {
@@ -111,10 +111,10 @@ func snapshotClassScheme() *runtime.Scheme {
 	scheme := runtime.NewScheme()
 	_ = corev1.AddToScheme(scheme)
 	scheme.AddKnownTypeWithName(schema.GroupVersionKind{
-		Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshotClass",
+		Group: groupSnapshot, Version: "v1", Kind: "VolumeSnapshotClass",
 	}, &unstructured.Unstructured{})
 	scheme.AddKnownTypeWithName(schema.GroupVersionKind{
-		Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshotClassList",
+		Group: groupSnapshot, Version: "v1", Kind: "VolumeSnapshotClassList",
 	}, &unstructured.UnstructuredList{})
 	return scheme
 }
@@ -124,7 +124,7 @@ func TestResolveSnapshotClass_AileronMarkedWins(t *testing.T) {
 		WithScheme(snapshotClassScheme()).
 		WithObjects(
 			snapClass("backup-class", testDriver, nil),
-			snapClass("primary-class", testDriver, map[string]string{AnnotationSnapshotClass: "true"}),
+			snapClass("primary-class", testDriver, map[string]string{AnnotationSnapshotClass: annotationTrue}),
 		).
 		Build()
 	sm := &SnapshotManager{Client: c}

@@ -17,65 +17,65 @@ func TestParseElevatedStatus(t *testing.T) {
 		wantExit  *int
 	}{
 		{
-			name:      "running",
+			name:      elevatedStateRunning,
 			line:      "__AILERON_STATUS__ state=running offset=1234",
-			wantState: "running",
+			wantState: elevatedStateRunning,
 			wantOff:   1234,
 			wantExit:  nil,
 		},
 		{
 			name:      "completed exit 0",
 			line:      "__AILERON_STATUS__ state=completed offset=4096 exit=0",
-			wantState: "completed",
+			wantState: elevatedStateCompleted,
 			wantOff:   4096,
 			wantExit:  new(0),
 		},
 		{
 			name:      "completed exit 101 sentinel",
 			line:      "__AILERON_STATUS__ state=completed offset=8192 exit=101",
-			wantState: "completed",
+			wantState: elevatedStateCompleted,
 			wantOff:   8192,
 			wantExit:  new(101),
 		},
 		{
 			name:      "fields out of order",
 			line:      "__AILERON_STATUS__ exit=5 offset=42 state=completed",
-			wantState: "completed",
+			wantState: elevatedStateCompleted,
 			wantOff:   42,
 			wantExit:  new(5),
 		},
 		{
 			name:      "completed exit 252 not-elevated sentinel",
 			line:      "__AILERON_STATUS__ state=completed offset=512 exit=252",
-			wantState: "completed",
+			wantState: elevatedStateCompleted,
 			wantOff:   512,
 			wantExit:  new(252),
 		},
 		{
 			name:      "completed exit 267011 never-ran",
 			line:      "__AILERON_STATUS__ state=completed offset=0 exit=267011",
-			wantState: "completed",
+			wantState: elevatedStateCompleted,
 			wantOff:   0,
 			wantExit:  new(267011),
 		},
 		{
 			name:      "missing marker defaults to running",
 			line:      "garbage line",
-			wantState: "running",
+			wantState: elevatedStateRunning,
 			wantOff:   0,
 			wantExit:  nil,
 		},
 		{
 			name:      "empty line defaults to running",
 			line:      "",
-			wantState: "running",
+			wantState: elevatedStateRunning,
 			wantOff:   0,
 			wantExit:  nil,
 		},
 		{
 			name:      "unparseable field tolerated",
 			line:      "__AILERON_STATUS__ state=running offset=NaN nonsense=x",
-			wantState: "running",
+			wantState: elevatedStateRunning,
 			wantOff:   0,
 			wantExit:  nil,
 		},
@@ -107,7 +107,7 @@ func TestSplitPollOutput(t *testing.T) {
 		if !reflect.DeepEqual(seen, want) {
 			t.Errorf("lines: got %#v want %#v", seen, want)
 		}
-		if state != "completed" || off != 64 || exit == nil || *exit != 0 {
+		if state != elevatedStateCompleted || off != 64 || exit == nil || *exit != 0 {
 			t.Errorf("status: state=%q off=%d exit=%v", state, off, deref(exit))
 		}
 	})
@@ -121,7 +121,7 @@ func TestSplitPollOutput(t *testing.T) {
 		if !reflect.DeepEqual(seen, want) {
 			t.Errorf("lines: got %#v want %#v", seen, want)
 		}
-		if state != "running" || off != 0 || exit != nil {
+		if state != elevatedStateRunning || off != 0 || exit != nil {
 			t.Errorf("status: state=%q off=%d exit=%v", state, off, deref(exit))
 		}
 	})
@@ -134,7 +134,7 @@ func TestSplitPollOutput(t *testing.T) {
 		if len(seen) != 0 {
 			t.Errorf("expected no lines, got %#v", seen)
 		}
-		if state != "running" || off != 0 || exit != nil {
+		if state != elevatedStateRunning || off != 0 || exit != nil {
 			t.Errorf("status: state=%q off=%d exit=%v", state, off, deref(exit))
 		}
 	})

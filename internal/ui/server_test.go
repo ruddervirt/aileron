@@ -43,8 +43,8 @@ func testScheme(t *testing.T) *runtime.Scheme {
 	if err := v1alpha1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []string{"VirtualMachineInstance", "VirtualMachine"} {
-		gvk := schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: kind}
+	for _, kind := range []string{"VirtualMachineInstance", kindVirtualMachine} {
+		gvk := schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kind}
 		s.AddKnownTypeWithName(gvk, &unstructured.Unstructured{})
 		listGVK := schema.GroupVersionKind{Group: gvk.Group, Version: gvk.Version, Kind: gvk.Kind + "List"}
 		s.AddKnownTypeWithName(listGVK, &unstructured.UnstructuredList{})
@@ -56,7 +56,7 @@ func testScheme(t *testing.T) *runtime.Scheme {
 // status.phase.
 func vmiWithPhase(namespace, name, phase string) *unstructured.Unstructured {
 	vmi := &unstructured.Unstructured{}
-	vmi.SetGroupVersionKind(schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineInstance"})
+	vmi.SetGroupVersionKind(schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: "VirtualMachineInstance"})
 	vmi.SetNamespace(namespace)
 	vmi.SetName(name)
 	_ = unstructured.SetNestedField(vmi.Object, phase, "status", "phase")
@@ -75,7 +75,7 @@ func runningVMI(namespace, name string) *unstructured.Unstructured {
 // the start/stop power controls.
 func stoppedVM(name string) *unstructured.Unstructured {
 	vm := &unstructured.Unstructured{}
-	vm.SetGroupVersionKind(schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine"})
+	vm.SetGroupVersionKind(schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine})
 	vm.SetNamespace("ns-abc123")
 	vm.SetName(name)
 	_ = unstructured.SetNestedField(vm.Object, "Halted", "spec", "runStrategy")
@@ -94,13 +94,13 @@ func newTestServer(t *testing.T, objs ...client.Object) *httptest.Server {
 // console target from status (buildNamespace + vmStatuses[].vmName).
 func TestListBuildsProjectsConsoles(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-simple", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: testSimpleBuild, Namespace: testOperatorNS},
 		Status: v1alpha1.VirtualMachineBuildStatus{
-			Phase:          "Building",
-			BuildID:        "vm-abc123",
-			BuildNamespace: "vm-abc123",
+			Phase:          testPhaseBuilding,
+			BuildID:        testBuildID,
+			BuildNamespace: testBuildID,
 			VMStatuses: []v1alpha1.VMBuildStatus{
-				{Name: "builder", VMName: "vm-abc123-builder"},
+				{Name: testVMBuilder, VMName: testBuilderVM},
 			},
 		},
 	}
@@ -123,14 +123,14 @@ func TestListBuildsProjectsConsoles(t *testing.T) {
 	if len(views) != 1 {
 		t.Fatalf("got %d builds, want 1", len(views))
 	}
-	if views[0].Phase != "Building" {
+	if views[0].Phase != testPhaseBuilding {
 		t.Errorf("phase = %q, want Building", views[0].Phase)
 	}
 	if len(views[0].Consoles) != 1 {
 		t.Fatalf("got %d consoles, want 1", len(views[0].Consoles))
 	}
 	c := views[0].Consoles[0]
-	if c.Namespace != "vm-abc123" || c.VMI != "vm-abc123-builder" || c.VMName != "builder" {
+	if c.Namespace != testBuildID || c.VMI != testBuilderVM || c.VMName != testVMBuilder {
 		t.Errorf("console = %+v, want ns=vm-abc123 vmi=vm-abc123-builder name=builder", c)
 	}
 }
@@ -140,19 +140,19 @@ func TestListBuildsProjectsConsoles(t *testing.T) {
 // up in the per-VM provisioner status.
 func TestListBuildsExcludesInvisibleVMFromConsoles(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-invisible", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: "test-invisible", Namespace: testOperatorNS},
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			VMs: []v1alpha1.BuildVM{
-				{Name: "client", Source: v1alpha1.BuildSource{Blank: true}},
+				{Name: testClient, Source: v1alpha1.BuildSource{Blank: true}},
 				{Name: "webserver", Source: v1alpha1.BuildSource{Blank: true}, Invisible: true},
 			},
 		},
 		Status: v1alpha1.VirtualMachineBuildStatus{
-			Phase:          "Building",
-			BuildID:        "vm-abc123",
-			BuildNamespace: "vm-abc123",
+			Phase:          testPhaseBuilding,
+			BuildID:        testBuildID,
+			BuildNamespace: testBuildID,
 			VMStatuses: []v1alpha1.VMBuildStatus{
-				{Name: "client", VMName: "vm-abc123-client"},
+				{Name: testClient, VMName: "vm-abc123-client"},
 				{Name: "webserver", VMName: "vm-abc123-webserver"},
 			},
 		},
@@ -176,7 +176,7 @@ func TestListBuildsExcludesInvisibleVMFromConsoles(t *testing.T) {
 	if len(views[0].Consoles) != 1 {
 		t.Fatalf("got %d consoles, want 1 (invisible VM excluded)", len(views[0].Consoles))
 	}
-	if views[0].Consoles[0].VMName != "client" {
+	if views[0].Consoles[0].VMName != testClient {
 		t.Errorf("console VM = %q, want client", views[0].Consoles[0].VMName)
 	}
 	if len(views[0].VMs) != 2 {
@@ -189,12 +189,12 @@ func TestListBuildsExcludesInvisibleVMFromConsoles(t *testing.T) {
 // console entry.
 func TestListClonesExcludesInvisibleVMFromConsoles(t *testing.T) {
 	clone := &v1alpha1.VirtualMachineClone{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-clone", Namespace: "ruddervirt-system"},
-		Spec:       v1alpha1.VirtualMachineCloneSpec{TemplateName: "module"},
+		ObjectMeta: metav1.ObjectMeta{Name: testCloneName, Namespace: testOperatorNS},
+		Spec:       v1alpha1.VirtualMachineCloneSpec{TemplateName: testModule},
 		Status: v1alpha1.VirtualMachineCloneStatus{
-			Phase:          "Ready",
-			CloneID:        "ns-abc123",
-			CloneNamespace: "ns-abc123",
+			Phase:          phaseReady,
+			CloneID:        testCloneID,
+			CloneNamespace: testCloneID,
 			VMStatuses: []v1alpha1.ClonedVMStatus{
 				{Name: "ns-abc123-client", Ready: true},
 				{Name: "ns-abc123-webserver", Ready: true, Invisible: true},
@@ -229,18 +229,18 @@ func TestListClonesExcludesInvisibleVMFromConsoles(t *testing.T) {
 // into the build view.
 func TestBuildProvisionerStatus(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-simple", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: testSimpleBuild, Namespace: testOperatorNS},
 		Status: v1alpha1.VirtualMachineBuildStatus{
-			Phase:          "Building",
-			BuildID:        "vm-abc123",
-			BuildNamespace: "ruddervirt-system",
+			Phase:          testPhaseBuilding,
+			BuildID:        testBuildID,
+			BuildNamespace: testOperatorNS,
 			VMStatuses: []v1alpha1.VMBuildStatus{{
-				Name:   "builder",
+				Name:   testVMBuilder,
 				Phase:  "Provisioning",
-				VMName: "vm-abc123-builder",
+				VMName: testBuilderVM,
 				ProvisionerResults: []v1alpha1.ProvisionerResult{
-					{Index: 0, Type: "shell", Name: "hello", Status: testPhaseSucceeded, Duration: &metav1.Duration{Duration: 3 * time.Second}},
-					{Index: 1, Type: "shell", Name: "fail", Status: testPhaseFailed, Message: "exit code 1"},
+					{Index: 0, Type: testStepShell, Name: testHello, Status: testPhaseSucceeded, Duration: &metav1.Duration{Duration: 3 * time.Second}},
+					{Index: 1, Type: testStepShell, Name: "fail", Status: testPhaseFailed, Message: "exit code 1"},
 				},
 			}},
 		},
@@ -265,7 +265,7 @@ func TestBuildProvisionerStatus(t *testing.T) {
 	if len(provs) != 2 {
 		t.Fatalf("got %d provisioners, want 2", len(provs))
 	}
-	if provs[0].Name != "hello" || provs[0].Status != testPhaseSucceeded || provs[0].Duration != "3s" {
+	if provs[0].Name != testHello || provs[0].Status != testPhaseSucceeded || provs[0].Duration != "3s" {
 		t.Errorf("prov[0] = %+v, want hello/Succeeded/3s", provs[0])
 	}
 	if provs[1].Status != testPhaseFailed || provs[1].Message != "exit code 1" {
@@ -276,16 +276,16 @@ func TestBuildProvisionerStatus(t *testing.T) {
 // TestBuildLogs streams the coordinator pod logs for a build's VM.
 func TestBuildLogs(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-simple", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: testSimpleBuild, Namespace: testOperatorNS},
 		Status: v1alpha1.VirtualMachineBuildStatus{
-			BuildID:        "vm-abc123",
-			BuildNamespace: "ruddervirt-system",
+			BuildID:        testBuildID,
+			BuildNamespace: testOperatorNS,
 		},
 	}
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "vm-abc123-coordinator-builder-xyz",
-			Namespace: "ruddervirt-system",
+			Namespace: testOperatorNS,
 			Labels:    map[string]string{"batch.kubernetes.io/job-name": "vm-abc123-coordinator-builder"},
 		},
 	}
@@ -355,7 +355,7 @@ spec:
 	if view.Name != "yaml-build" {
 		t.Errorf("name = %q, want yaml-build", view.Name)
 	}
-	if view.Namespace != "ruddervirt-system" {
+	if view.Namespace != testOperatorNS {
 		t.Errorf("namespace = %q, want ruddervirt-system (default)", view.Namespace)
 	}
 }
@@ -379,12 +379,12 @@ func TestCreateBuildEmptyBody(t *testing.T) {
 // target namespace, and per-VM statuses.
 func TestListGradesProjectsVMs(t *testing.T) {
 	grade := &v1alpha1.GradeRequest{
-		ObjectMeta: metav1.ObjectMeta{Name: "grade-sample", Namespace: "ruddervirt-system"},
-		Spec:       v1alpha1.GradeRequestSpec{Namespace: "ns-example"},
+		ObjectMeta: metav1.ObjectMeta{Name: "grade-sample", Namespace: testOperatorNS},
+		Spec:       v1alpha1.GradeRequestSpec{Namespace: testNSExample},
 		Status: v1alpha1.GradeRequestStatus{
 			Phase: v1alpha1.GradeRequestPhaseRunning,
 			VMStatuses: []v1alpha1.GradeVMStatus{
-				{Name: "clone-simple-builder", Phase: v1alpha1.GradeRequestPhaseReady, JobName: "grade-sample-0"},
+				{Name: testCloneSimpleBuilder, Phase: v1alpha1.GradeRequestPhaseReady, JobName: "grade-sample-0"},
 			},
 		},
 	}
@@ -408,10 +408,10 @@ func TestListGradesProjectsVMs(t *testing.T) {
 		t.Fatalf("got %d grades, want 1", len(views))
 	}
 	g := views[0]
-	if g.Phase != testPhaseRunning || g.TargetNamespace != "ns-example" {
+	if g.Phase != testPhaseRunning || g.TargetNamespace != testNSExample {
 		t.Errorf("grade = %+v, want phase=Running targetNamespace=ns-example", g)
 	}
-	if len(g.VMs) != 1 || g.VMs[0].Name != "clone-simple-builder" || g.VMs[0].Phase != "Ready" {
+	if len(g.VMs) != 1 || g.VMs[0].Name != testCloneSimpleBuilder || g.VMs[0].Phase != phaseReady {
 		t.Errorf("grade VMs = %+v, want one Ready clone-simple-builder", g.VMs)
 	}
 }
@@ -452,10 +452,10 @@ spec:
 	if view.Name != "yaml-grade" {
 		t.Errorf("name = %q, want yaml-grade", view.Name)
 	}
-	if view.Namespace != "ruddervirt-system" {
+	if view.Namespace != testOperatorNS {
 		t.Errorf("namespace = %q, want ruddervirt-system (default)", view.Namespace)
 	}
-	if view.TargetNamespace != "ns-example" {
+	if view.TargetNamespace != testNSExample {
 		t.Errorf("targetNamespace = %q, want ns-example", view.TargetNamespace)
 	}
 }

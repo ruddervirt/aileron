@@ -19,7 +19,7 @@ import (
 func GetVMIPFromVMI(ctx context.Context, k8sClient client.Client, vmiName, namespace, nicName string) (string, error) {
 	vmi := &unstructured.Unstructured{}
 	vmi.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineInstance",
+		Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachineInstance,
 	})
 	if err := k8sClient.Get(ctx, types.NamespacedName{Name: vmiName, Namespace: namespace}, vmi); err != nil {
 		return "", fmt.Errorf("getting VMI %s: %w", vmiName, err)

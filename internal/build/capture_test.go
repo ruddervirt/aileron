@@ -48,16 +48,16 @@ func captureBuild() (*v1alpha1.VirtualMachineBuild, *v1alpha1.BuildVM) {
 	b := &v1alpha1.VirtualMachineBuild{
 		ObjectMeta: metav1.ObjectMeta{Name: "build", Namespace: capNS},
 		Spec: v1alpha1.VirtualMachineBuildSpec{VMs: []v1alpha1.BuildVM{{
-			Name: "server",
+			Name: testVMServer,
 			Disks: []v1alpha1.BuildDisk{
-				{Name: "rootdisk", Size: resource.MustParse("20Gi")},
-				{Name: "data", Size: resource.MustParse("5Gi")},
+				{Name: rootDiskName, Size: resource.MustParse("20Gi")},
+				{Name: testDataDisk, Size: resource.MustParse("5Gi")},
 			},
 		}}},
 		Status: v1alpha1.VirtualMachineBuildStatus{
 			BuildID:        capBuildID,
 			BuildNamespace: capNS,
-			VMStatuses:     []v1alpha1.VMBuildStatus{{Name: "server"}},
+			VMStatuses:     []v1alpha1.VMBuildStatus{{Name: testVMServer}},
 		},
 	}
 	return b, &b.Spec.VMs[0]
@@ -79,13 +79,13 @@ func buildDisk(name, driver, capacity string) []client.Object {
 			CSI: &corev1.CSIPersistentVolumeSource{Driver: driver, VolumeHandle: name},
 		}},
 	}
-	return []client.Object{pvc, pv, dataVolume(name, map[string]any{"pvc": map[string]any{"name": "x"}}, PhaseSucceeded)}
+	return []client.Object{pvc, pv, dataVolume(name, map[string]any{fieldPVC: map[string]any{fieldName: "x"}}, PhaseSucceeded)}
 }
 
 func dataVolume(name string, source map[string]any, phase string) *unstructured.Unstructured {
 	dv := &unstructured.Unstructured{Object: map[string]any{
-		"spec":   map[string]any{"source": source},
-		"status": map[string]any{"phase": phase},
+		fieldSpec:   map[string]any{fieldSource: source},
+		fieldStatus: map[string]any{fieldPhase: phase},
 	}}
 	dv.SetGroupVersionKind(dvGVK)
 	dv.SetName(name)
@@ -163,7 +163,7 @@ func TestDiskCapturer_KeepSource(t *testing.T) {
 	if st.OutputDataVolume != capNS+"/"+srcBoot {
 		t.Errorf("OutputDataVolume = %q, want the build disk %s", st.OutputDataVolume, srcBoot)
 	}
-	if len(st.OutputDataVolumes) != 1 || st.OutputDataVolumes[0].Name != "data" || st.OutputDataVolumes[0].DataVolume != capNS+"/"+srcData {
+	if len(st.OutputDataVolumes) != 1 || st.OutputDataVolumes[0].Name != testDataDisk || st.OutputDataVolumes[0].DataVolume != capNS+"/"+srcData {
 		t.Errorf("OutputDataVolumes = %+v, want [data -> %s]", st.OutputDataVolumes, srcData)
 	}
 	for _, n := range []string{outBoot, outData} {
@@ -232,7 +232,7 @@ func TestDiskCapturer_FlatCopy(t *testing.T) {
 		t.Fatal("blank output DV not created")
 	}
 	if _, isBlank, _ := unstructured.NestedMap(out.Object, "spec", "source", "blank"); !isBlank {
-		t.Errorf("output DV source = %v, want blank", out.Object["spec"])
+		t.Errorf("output DV source = %v, want blank", out.Object[fieldSpec])
 	}
 	if size, _, _ := unstructured.NestedString(out.Object, "spec", "storage", "resources", "requests", "storage"); size != "24Gi" {
 		t.Errorf("output DV size = %s, want 24Gi (21Gi capacity + 3Gi headroom)", size)
@@ -274,11 +274,11 @@ func TestDiskCapturer_FlatCopy(t *testing.T) {
 	for _, v := range pod.Volumes {
 		claims[v.Name] = *v.PersistentVolumeClaim
 	}
-	if claims["src"].ClaimName != srcBoot || !claims["src"].ReadOnly {
-		t.Errorf("src volume = %+v, want read-only %s", claims["src"], srcBoot)
+	if claims[volumeSrc].ClaimName != srcBoot || !claims[volumeSrc].ReadOnly {
+		t.Errorf("src volume = %+v, want read-only %s", claims[volumeSrc], srcBoot)
 	}
-	if claims["dst"].ClaimName != outBoot || claims["dst"].ReadOnly {
-		t.Errorf("dst volume = %+v, want writable %s", claims["dst"], outBoot)
+	if claims[volumeDst].ClaimName != outBoot || claims[volumeDst].ReadOnly {
+		t.Errorf("dst volume = %+v, want writable %s", claims[volumeDst], outBoot)
 	}
 	if st.OutputDataVolume != "" {
 		t.Errorf("output recorded before the copy finished: %q", st.OutputDataVolume)
@@ -309,7 +309,7 @@ func TestDiskCapturer_FlatCopyJobFailure(t *testing.T) {
 		}}},
 	}
 	objs := append(buildDisk(srcBoot, rbdDriver, "20Gi"),
-		dataVolume(outBoot, map[string]any{"blank": map[string]any{}}, PhaseSucceeded), failedPod)
+		dataVolume(outBoot, map[string]any{dvSourceBlank: map[string]any{}}, PhaseSucceeded), failedPod)
 	c := captureClient(t, objs...)
 	b, vm := captureBuild()
 	vm.Disks = vm.Disks[:1]
@@ -334,7 +334,7 @@ func TestDiskCapturer_FlatCopyJobFailure(t *testing.T) {
 func TestDiskCapturer_LegacyCloneOutputDV(t *testing.T) {
 	srcBoot, _ := srcNames()
 	outBoot, _ := outNames()
-	legacy := dataVolume(outBoot, map[string]any{"pvc": map[string]any{"name": srcBoot, "namespace": capNS}}, "CloneInProgress")
+	legacy := dataVolume(outBoot, map[string]any{fieldPVC: map[string]any{fieldName: srcBoot, fieldNamespace: capNS}}, "CloneInProgress")
 	c := captureClient(t, append(buildDisk(srcBoot, lhDriver, "20Gi"), legacy)...)
 	b, vm := captureBuild()
 	vm.Disks = vm.Disks[:1]
@@ -424,16 +424,16 @@ func TestCaptureThenTemplate_KeepSource(t *testing.T) {
 	srcBoot, srcData := srcNames()
 	vmName := BuildNameForBuildVM(capBuildID, "server")
 	vm := &unstructured.Unstructured{Object: map[string]any{
-		"spec": map[string]any{
+		fieldSpec: map[string]any{
 			"runStrategy": "RerunOnFailure",
-			"template": map[string]any{"spec": map[string]any{
+			fieldTemplate: map[string]any{fieldSpec: map[string]any{
 				"domain": map[string]any{"devices": map[string]any{"disks": []any{
-					map[string]any{"name": "rootdisk", "disk": map[string]any{"bus": "virtio"}},
-					map[string]any{"name": "data", "disk": map[string]any{"bus": "virtio"}},
+					map[string]any{fieldName: rootDiskName, fieldDisk: map[string]any{fieldBus: busVirtio}},
+					map[string]any{fieldName: testDataDisk, fieldDisk: map[string]any{fieldBus: busVirtio}},
 				}}},
 				"volumes": []any{
-					map[string]any{"name": "rootdisk", "dataVolume": map[string]any{"name": srcBoot}},
-					map[string]any{"name": "data", "dataVolume": map[string]any{"name": srcData}},
+					map[string]any{fieldName: rootDiskName, fieldDataVolume: map[string]any{fieldName: srcBoot}},
+					map[string]any{fieldName: testDataDisk, fieldDataVolume: map[string]any{fieldName: srcData}},
 				},
 			}},
 		},

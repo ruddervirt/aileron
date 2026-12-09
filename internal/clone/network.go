@@ -240,7 +240,7 @@ func RewireVMNetworks(vm *unstructured.Unstructured, topo *NetworkTopology, reso
 		if !ok {
 			continue
 		}
-		name, _ := volMap["name"].(string)
+		name, _ := volMap[fieldName].(string)
 		if name != "cloudinit" {
 			continue
 		}
@@ -286,12 +286,12 @@ func rewriteUnmanagedBindings(vm *unstructured.Unstructured, nics []TopologyNIC,
 		if !ok {
 			continue
 		}
-		name, _ := iface["name"].(string)
+		name, _ := iface[fieldName].(string)
 		if !nicUnmanaged[name] {
 			continue
 		}
 		delete(iface, "bridge")
-		iface["binding"] = map[string]any{"name": kubevirt.UnmanagedBindingName}
+		iface["binding"] = map[string]any{fieldName: kubevirt.UnmanagedBindingName}
 		ifaces[i] = iface
 	}
 	if err := unstructured.SetNestedSlice(vm.Object, ifaces, "spec", "template", "spec", "domain", "devices", "interfaces"); err != nil {

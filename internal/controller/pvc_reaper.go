@@ -288,7 +288,7 @@ func (r *PVCReaper) liveCloneCRIDs(ctx context.Context) (map[string]struct{}, er
 func (r *PVCReaper) vmState(ctx context.Context, ns string) (cloneIDs map[string]struct{}, referenced map[string]bool, err error) {
 	vms := &unstructured.UnstructuredList{}
 	vms.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineList",
+		Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachineList,
 	})
 	if err := r.Reader.List(ctx, vms, client.InNamespace(ns)); err != nil {
 		return nil, nil, err
@@ -380,7 +380,7 @@ func (r *PVCReaper) reapOrphanedVMNS(ctx context.Context, ns string, isLive func
 		}
 
 		switch vmns.Spec.OwnerRef.Kind {
-		case "VirtualMachineClone":
+		case cloneOwnerKind:
 			cloneID := vmns.Name
 			// A clone that is still provisioning must never look orphaned, even when
 			// status.cloneID has not been persisted yet. handlePending creates the
@@ -411,7 +411,7 @@ func (r *PVCReaper) reapOrphanedVMNS(ctx context.Context, ns string, isLive func
 			if remainingByClone[cloneID] > 0 {
 				continue
 			}
-		case "VirtualMachineBuild":
+		case kindVirtualMachineBuild:
 			key := vmns.Spec.OwnerRef.Namespace + "/" + vmns.Spec.OwnerRef.Name
 			if _, ok := liveBuilds[key]; ok {
 				continue

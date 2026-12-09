@@ -36,7 +36,7 @@ func capturingHandlerFloppyScheme(t *testing.T) *runtime.Scheme {
 // fixture needed to isolate the floppy-cleanup gate from disk-capture logic.
 func capturingHandlerFloppyBuild() *v1alpha1.VirtualMachineBuild {
 	return &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld", Namespace: "default"},
+		ObjectMeta: metav1.ObjectMeta{Name: testBuildName, Namespace: testDefaultName},
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			VMs: []v1alpha1.BuildVM{{
 				Name:   "installer",

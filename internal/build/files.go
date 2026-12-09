@@ -273,7 +273,7 @@ echo "Floppy image created successfully"
 							Command: []string{"/bin/sh", "-c", script},
 							VolumeMounts: []corev1.VolumeMount{
 								{Name: "floppy-files", MountPath: "/floppy-files", ReadOnly: true},
-								{Name: "efi", MountPath: "/efi"},
+								{Name: volumeEFI, MountPath: efiMountPath},
 							},
 						}},
 						Volumes: []corev1.Volume{
@@ -286,7 +286,7 @@ echo "Floppy image created successfully"
 								},
 							},
 							{
-								Name: "efi",
+								Name: volumeEFI,
 								VolumeSource: corev1.VolumeSource{
 									PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
 										ClaimName: efiPVC,
@@ -415,12 +415,12 @@ func EnsureFloppyCleanup(ctx context.Context, k8sClient client.Client, build *v1
 							Image:   "busybox:stable",
 							Command: []string{"sh", "-c", "rm -f /efi/floppy.img"},
 							VolumeMounts: []corev1.VolumeMount{
-								{Name: "efi", MountPath: "/efi"},
+								{Name: volumeEFI, MountPath: efiMountPath},
 							},
 						}},
 						Volumes: []corev1.Volume{
 							{
-								Name: "efi",
+								Name: volumeEFI,
 								VolumeSource: corev1.VolumeSource{
 									PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
 										ClaimName: efiPVC,

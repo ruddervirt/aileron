@@ -55,10 +55,10 @@ func templateVMWithVolumes(volumes []any) *unstructured.Unstructured {
 	return &unstructured.Unstructured{
 		Object: map[string]any{
 			"apiVersion": "kubevirt.io/v1",
-			"kind":       "VirtualMachine",
-			"spec": map[string]any{
-				"template": map[string]any{
-					"spec": map[string]any{
+			"kind":       kindVirtualMachine,
+			fieldSpec: map[string]any{
+				fieldTemplate: map[string]any{
+					fieldSpec: map[string]any{
 						"volumes": volumes,
 					},
 				},
@@ -76,16 +76,16 @@ func TestRebuildVolumes_MultiDisk(t *testing.T) {
 	tp := &TemplateProvisioner{}
 	vm := templateVMWithVolumes([]any{
 		map[string]any{
-			"name":       "rootdisk",
-			"dataVolume": map[string]any{"name": "bld-server"},
+			fieldName:       rootDiskName,
+			fieldDataVolume: map[string]any{fieldName: testDVServer},
 		},
 		map[string]any{
-			"name":       "supplemental",
-			"dataVolume": map[string]any{"name": "bld-server-supplemental"},
+			fieldName:       "supplemental",
+			fieldDataVolume: map[string]any{fieldName: "bld-server-supplemental"},
 		},
 		map[string]any{
-			"name":                  "iso0",
-			"persistentVolumeClaim": map[string]any{"claimName": "bld-iso-clone"},
+			fieldName:               "iso0",
+			"persistentVolumeClaim": map[string]any{fieldClaimName: "bld-iso-clone"},
 		},
 	})
 
@@ -114,12 +114,12 @@ func TestRebuildVolumes_NonRootBootDisk(t *testing.T) {
 	tp := &TemplateProvisioner{}
 	vm := templateVMWithVolumes([]any{
 		map[string]any{
-			"name":       "os",
-			"dataVolume": map[string]any{"name": "bld-server"},
+			fieldName:       "os",
+			fieldDataVolume: map[string]any{fieldName: testDVServer},
 		},
 		map[string]any{
-			"name":       "data",
-			"dataVolume": map[string]any{"name": "bld-server-data"},
+			fieldName:       testDataDisk,
+			fieldDataVolume: map[string]any{fieldName: testDVServerData},
 		},
 	})
 
@@ -139,11 +139,11 @@ func TestRebuildVolumes_CloudInitStripsUserData(t *testing.T) {
 	tp := &TemplateProvisioner{}
 	vm := templateVMWithVolumes([]any{
 		map[string]any{
-			"name":       "rootdisk",
-			"dataVolume": map[string]any{"name": "bld-server"},
+			fieldName:       rootDiskName,
+			fieldDataVolume: map[string]any{fieldName: testDVServer},
 		},
 		map[string]any{
-			"name": "cloudinit",
+			fieldName: cloudInitVolumeName,
 			"cloudInitNoCloud": map[string]any{
 				"userData":    "#cloud-config\nprovision: true",
 				"networkData": "version: 2",
@@ -179,8 +179,8 @@ func TestCleanupEphemeralResources_ISOCloneScopedToBuild(t *testing.T) {
 	ownDV.SetName("bld-a-server-iso0")
 	ownDV.SetNamespace("ruddervirt-system")
 	ownDV.SetLabels(map[string]string{
-		"ruddervirt.io/iso-clone": "true",
-		LabelBuildID:              "bld-a",
+		"ruddervirt.io/iso-clone": valueTrue,
+		LabelBuildID:              testBuildA,
 	})
 
 	otherDV := &unstructured.Unstructured{}
@@ -188,7 +188,7 @@ func TestCleanupEphemeralResources_ISOCloneScopedToBuild(t *testing.T) {
 	otherDV.SetName("bld-b-server-iso0")
 	otherDV.SetNamespace("ruddervirt-system")
 	otherDV.SetLabels(map[string]string{
-		"ruddervirt.io/iso-clone": "true",
+		"ruddervirt.io/iso-clone": valueTrue,
 		LabelBuildID:              "bld-b",
 	})
 
@@ -196,8 +196,8 @@ func TestCleanupEphemeralResources_ISOCloneScopedToBuild(t *testing.T) {
 	tp := &TemplateProvisioner{Client: cl}
 
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld-a", Namespace: "ruddervirt-system"},
-		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "bld-a"},
+		ObjectMeta: metav1.ObjectMeta{Name: testBuildA, Namespace: capNS},
+		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: testBuildA},
 	}
 
 	if err := tp.cleanupEphemeralResources(context.Background(), build, "ruddervirt-system"); err != nil {
@@ -206,7 +206,7 @@ func TestCleanupEphemeralResources_ISOCloneScopedToBuild(t *testing.T) {
 
 	got := &unstructured.Unstructured{}
 	got.SetGroupVersionKind(dvGVK)
-	err := cl.Get(context.Background(), types.NamespacedName{Name: "bld-a-server-iso0", Namespace: "ruddervirt-system"}, got)
+	err := cl.Get(context.Background(), types.NamespacedName{Name: "bld-a-server-iso0", Namespace: capNS}, got)
 	if err == nil {
 		t.Error("own build's ISO clone DV should have been deleted, but still exists")
 	} else if !apierrors.IsNotFound(err) {
@@ -215,7 +215,7 @@ func TestCleanupEphemeralResources_ISOCloneScopedToBuild(t *testing.T) {
 
 	other := &unstructured.Unstructured{}
 	other.SetGroupVersionKind(dvGVK)
-	if err := cl.Get(context.Background(), types.NamespacedName{Name: "bld-b-server-iso0", Namespace: "ruddervirt-system"}, other); err != nil {
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: "bld-b-server-iso0", Namespace: capNS}, other); err != nil {
 		t.Fatalf("other build's ISO clone DV should survive cleanup, got error: %v", err)
 	}
 }
@@ -245,9 +245,9 @@ func TestCleanupEphemeralResources_ReturnsErrorOnDeleteFailure(t *testing.T) {
 	tp := &TemplateProvisioner{Client: cl}
 
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld-a", Namespace: "ruddervirt-system"},
-		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "bld-a"},
-		Spec:       v1alpha1.VirtualMachineBuildSpec{VMs: []v1alpha1.BuildVM{{Name: "webserver"}}},
+		ObjectMeta: metav1.ObjectMeta{Name: testBuildA, Namespace: capNS},
+		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: testBuildA},
+		Spec:       v1alpha1.VirtualMachineBuildSpec{VMs: []v1alpha1.BuildVM{{Name: testWebserver}}},
 	}
 
 	err := tp.cleanupEphemeralResources(context.Background(), build, "ruddervirt-system")
@@ -260,7 +260,7 @@ func TestCleanupEphemeralResources_ReturnsErrorOnDeleteFailure(t *testing.T) {
 
 	got := &unstructured.Unstructured{}
 	got.SetGroupVersionKind(dvGVK)
-	if err := cl.Get(context.Background(), types.NamespacedName{Name: srcDVName, Namespace: "ruddervirt-system"}, got); err != nil {
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: srcDVName, Namespace: capNS}, got); err != nil {
 		t.Errorf("source DV should still exist after a failed delete, got error: %v", err)
 	}
 }
@@ -288,9 +288,9 @@ func TestHandle_KeepsTemplateProvisioningPhaseOnCleanupFailure(t *testing.T) {
 	tp := &TemplateProvisioner{Client: cl}
 
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld-a", Namespace: "ruddervirt-system"},
-		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "bld-a", Phase: v1alpha1.BuildPhaseTemplateProvisioning},
-		Spec:       v1alpha1.VirtualMachineBuildSpec{VMs: []v1alpha1.BuildVM{{Name: "webserver"}}},
+		ObjectMeta: metav1.ObjectMeta{Name: testBuildA, Namespace: capNS},
+		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: testBuildA, Phase: v1alpha1.BuildPhaseTemplateProvisioning},
+		Spec:       v1alpha1.VirtualMachineBuildSpec{VMs: []v1alpha1.BuildVM{{Name: testWebserver}}},
 	}
 
 	phase, err := tp.Handle(context.Background(), build)
@@ -302,7 +302,7 @@ func TestHandle_KeepsTemplateProvisioningPhaseOnCleanupFailure(t *testing.T) {
 	}
 }
 
-var vmGVK = schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine"}
+var vmGVK = schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine}
 
 // testVMUID is the shared fake UID used across efifirmware_test.go, template_test.go,
 // and vm_test.go's ownEFIPVCByVM-related tests.
@@ -337,10 +337,10 @@ func TestConvertToTemplate_PreservesInvisibleAnnotation(t *testing.T) {
 	tp := &TemplateProvisioner{Client: cl}
 
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld", Namespace: "ruddervirt-system"},
-		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "bld"},
+		ObjectMeta: metav1.ObjectMeta{Name: capBuildID, Namespace: capNS},
+		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: capBuildID},
 	}
-	vmSpec := &v1alpha1.BuildVM{Name: "webserver", Source: v1alpha1.BuildSource{Blank: true}, Invisible: true}
+	vmSpec := &v1alpha1.BuildVM{Name: testWebserver, Source: v1alpha1.BuildSource{Blank: true}, Invisible: true}
 
 	converted, err := tp.convertToTemplate(context.Background(), build, "vm-bld", "bld-webserver", "bld-out-webserver", nil, vmSpec, "")
 	if err != nil {
@@ -352,7 +352,7 @@ func TestConvertToTemplate_PreservesInvisibleAnnotation(t *testing.T) {
 
 	got := &unstructured.Unstructured{}
 	got.SetGroupVersionKind(vmGVK)
-	if err := cl.Get(context.Background(), types.NamespacedName{Name: "bld-webserver", Namespace: "vm-bld"}, got); err != nil {
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: testWebserverVMName, Namespace: testVMNamespace}, got); err != nil {
 		t.Fatalf("getting converted VM: %v", err)
 	}
 	if annotation := got.GetAnnotations()[v1alpha1.AnnotationInvisible]; annotation != valueTrue {
@@ -378,17 +378,17 @@ func TestConvertToTemplate_OwnsEFIVarsPVCByVM(t *testing.T) {
 	tp := &TemplateProvisioner{Client: cl}
 
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld", Namespace: "ruddervirt-system"},
-		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "bld"},
+		ObjectMeta: metav1.ObjectMeta{Name: capBuildID, Namespace: capNS},
+		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: capBuildID},
 	}
-	vmSpec := &v1alpha1.BuildVM{Name: "webserver", Source: v1alpha1.BuildSource{Blank: true}}
+	vmSpec := &v1alpha1.BuildVM{Name: testWebserver, Source: v1alpha1.BuildSource{Blank: true}}
 
 	if _, err := tp.convertToTemplate(context.Background(), build, "vm-bld", "bld-webserver", "bld-out-webserver", nil, vmSpec, ""); err != nil {
 		t.Fatalf("convertToTemplate: %v", err)
 	}
 
 	got := &corev1.PersistentVolumeClaim{}
-	if err := cl.Get(context.Background(), types.NamespacedName{Name: "bld-webserver-efivars", Namespace: "vm-bld"}, got); err != nil {
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: testWebserverEFIVars, Namespace: testVMNamespace}, got); err != nil {
 		t.Fatal(err)
 	}
 	if len(got.OwnerReferences) != 1 || got.OwnerReferences[0].UID != testVMUID {
@@ -422,10 +422,10 @@ func TestConvertToTemplate_EFIOwnershipFailureDoesNotFailConversion(t *testing.T
 	tp := &TemplateProvisioner{Client: cl}
 
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld", Namespace: "ruddervirt-system"},
-		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "bld"},
+		ObjectMeta: metav1.ObjectMeta{Name: capBuildID, Namespace: capNS},
+		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: capBuildID},
 	}
-	vmSpec := &v1alpha1.BuildVM{Name: "webserver", Source: v1alpha1.BuildSource{Blank: true}}
+	vmSpec := &v1alpha1.BuildVM{Name: testWebserver, Source: v1alpha1.BuildSource{Blank: true}}
 
 	converted, err := tp.convertToTemplate(context.Background(), build, "vm-bld", "bld-webserver", "bld-out-webserver", nil, vmSpec, "")
 	if err != nil {
@@ -455,13 +455,13 @@ func TestConvertToTemplate_RegeneratesHookAnnotationWithoutFloppy(t *testing.T) 
 	tp := &TemplateProvisioner{Client: cl}
 
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld", Namespace: "ruddervirt-system"},
-		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "bld"},
+		ObjectMeta: metav1.ObjectMeta{Name: capBuildID, Namespace: capNS},
+		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: capBuildID},
 	}
 	vmSpec := &v1alpha1.BuildVM{
-		Name:   "installer",
+		Name:   testVMInstaller,
 		Source: v1alpha1.BuildSource{Blank: true},
-		Floppy: &v1alpha1.Floppy{Files: []v1alpha1.FloppyFileRef{{Name: "Autounattend.xml"}}},
+		Floppy: &v1alpha1.Floppy{Files: []v1alpha1.FloppyFileRef{{Name: testAutounattendFile}}},
 	}
 
 	converted, err := tp.convertToTemplate(context.Background(), build, "vm-bld", "bld-installer", "bld-out-installer", nil, vmSpec, "")
@@ -474,7 +474,7 @@ func TestConvertToTemplate_RegeneratesHookAnnotationWithoutFloppy(t *testing.T) 
 
 	got := &unstructured.Unstructured{}
 	got.SetGroupVersionKind(vmGVK)
-	if err := cl.Get(context.Background(), types.NamespacedName{Name: "bld-installer", Namespace: "vm-bld"}, got); err != nil {
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: "bld-installer", Namespace: testVMNamespace}, got); err != nil {
 		t.Fatalf("getting converted VM: %v", err)
 	}
 
@@ -509,7 +509,7 @@ func TestCleanupEphemeralResources_KeepsRecordedBuildDisk(t *testing.T) {
 	}
 	copyJob := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{
 		Name: "bld-a-copy-server-data", Namespace: ns,
-		Labels: map[string]string{LabelBuildID: "bld-a", LabelComponent: LabelComponentDiskCopy},
+		Labels: map[string]string{LabelBuildID: testBuildA, LabelComponent: LabelComponentDiskCopy},
 	}}
 	otherJob := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{
 		Name: "bld-b-copy-server-data", Namespace: ns,
@@ -519,17 +519,17 @@ func TestCleanupEphemeralResources_KeepsRecordedBuildDisk(t *testing.T) {
 	cl := fake.NewClientBuilder().WithScheme(isoScheme(t)).WithObjects(objs...).Build()
 
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld-a", Namespace: ns},
+		ObjectMeta: metav1.ObjectMeta{Name: testBuildA, Namespace: ns},
 		Spec: v1alpha1.VirtualMachineBuildSpec{VMs: []v1alpha1.BuildVM{{
-			Name:  "server",
-			Disks: []v1alpha1.BuildDisk{{Name: "rootdisk"}, {Name: "data"}},
+			Name:  testVMServer,
+			Disks: []v1alpha1.BuildDisk{{Name: rootDiskName}, {Name: testDataDisk}},
 		}}},
 		Status: v1alpha1.VirtualMachineBuildStatus{
-			BuildID: "bld-a",
+			BuildID: testBuildA,
 			VMStatuses: []v1alpha1.VMBuildStatus{{
-				Name:              "server",
+				Name:              testVMServer,
 				OutputDataVolume:  ns + "/" + bootSrc,
-				OutputDataVolumes: []v1alpha1.DiskOutputVolume{{Name: "data", DataVolume: ns + "/bld-a-out-server-data"}},
+				OutputDataVolumes: []v1alpha1.DiskOutputVolume{{Name: testDataDisk, DataVolume: ns + "/bld-a-out-server-data"}},
 			}},
 		},
 	}
@@ -564,20 +564,20 @@ func TestCleanupEphemeralResources_KeepsRecordedBuildDisk(t *testing.T) {
 }
 
 func TestOutputClaims(t *testing.T) {
-	vmSpec := &v1alpha1.BuildVM{Name: "server"}
+	vmSpec := &v1alpha1.BuildVM{Name: testVMServer}
 	build := &v1alpha1.VirtualMachineBuild{Status: v1alpha1.VirtualMachineBuildStatus{
-		BuildID: "bld",
+		BuildID: capBuildID,
 		VMStatuses: []v1alpha1.VMBuildStatus{
 			{Name: "other", OutputDataVolume: "ns/bld-other-src"},
 			{
-				Name:              "server",
+				Name:              testVMServer,
 				OutputDataVolume:  "ns/bld-src-server",
-				OutputDataVolumes: []v1alpha1.DiskOutputVolume{{Name: "data", DataVolume: "ns/bld-server-data"}},
+				OutputDataVolumes: []v1alpha1.DiskOutputVolume{{Name: testDataDisk, DataVolume: "ns/bld-server-data"}},
 			},
 		},
 	}}
 	boot, disks := outputClaims(build, vmSpec)
-	if boot != "bld-src-server" || disks["data"] != "bld-server-data" {
+	if boot != testDVSrcServer || disks[testDataDisk] != testDVServerData {
 		t.Errorf("outputClaims = %q %v, want recorded names", boot, disks)
 	}
 
@@ -591,17 +591,17 @@ func TestOutputClaims(t *testing.T) {
 
 func TestRebuildVolumes_UsesRecordedDiskClaims(t *testing.T) {
 	vm := templateVMWithVolumes([]any{
-		map[string]any{"name": "rootdisk", "dataVolume": map[string]any{"name": "bld-src-server"}},
-		map[string]any{"name": "data", "dataVolume": map[string]any{"name": "bld-server-data"}},
-		map[string]any{"name": "scratch", "dataVolume": map[string]any{"name": "bld-server-scratch"}},
+		map[string]any{fieldName: rootDiskName, fieldDataVolume: map[string]any{fieldName: testDVSrcServer}},
+		map[string]any{fieldName: testDataDisk, fieldDataVolume: map[string]any{fieldName: testDVServerData}},
+		map[string]any{fieldName: "scratch", fieldDataVolume: map[string]any{fieldName: "bld-server-scratch"}},
 	})
 	(&TemplateProvisioner{}).rebuildVolumes(vm, "bld", "server", "bld-src-server", "rootdisk",
-		map[string]string{"data": "bld-server-data"})
+		map[string]string{testDataDisk: testDVServerData})
 
-	if got := claimName(t, volumeByName(t, vm, "rootdisk")); got != "bld-src-server" {
+	if got := claimName(t, volumeByName(t, vm, "rootdisk")); got != testDVSrcServer {
 		t.Errorf("rootdisk claim = %q", got)
 	}
-	if got := claimName(t, volumeByName(t, vm, "data")); got != "bld-server-data" {
+	if got := claimName(t, volumeByName(t, vm, "data")); got != testDVServerData {
 		t.Errorf("data claim = %q, want the recorded build disk", got)
 	}
 	if got := claimName(t, volumeByName(t, vm, "scratch")); got != BuildNameForOutputDiskDV("bld", "server", "scratch") {

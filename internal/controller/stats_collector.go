@@ -25,22 +25,22 @@ var (
 	buildCount = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "aileron_build_count",
 		Help: "Current number of VirtualMachineBuild CRs by phase.",
-	}, []string{"phase"})
+	}, []string{metricLabelPhase})
 	// cloneCount gauges the current number of VirtualMachineClone CRs by phase.
 	cloneCount = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "aileron_clone_count",
 		Help: "Current number of VirtualMachineClone CRs by phase.",
-	}, []string{"phase"})
+	}, []string{metricLabelPhase})
 	// gradeReqCount gauges the current number of GradeRequest CRs by phase.
 	gradeReqCount = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "aileron_gradereq_count",
 		Help: "Current number of GradeRequest CRs by phase.",
-	}, []string{"phase"})
+	}, []string{metricLabelPhase})
 	// vmnsCount gauges the current number of VirtualMachineNamespace CRs by phase.
 	vmnsCount = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "aileron_vmns_count",
 		Help: "Current number of VirtualMachineNamespace CRs by phase.",
-	}, []string{"phase"})
+	}, []string{metricLabelPhase})
 
 	// gradeReqActiveSlots gauges grading concurrency slots currently in use.
 	gradeReqActiveSlots = prometheus.NewGauge(prometheus.GaugeOpts{
@@ -307,7 +307,7 @@ func (s *StatsCollector) collectPodErrors(ctx context.Context, ns string) error 
 // Failed, otherwise the first matching container waiting/terminated reason.
 func countPodErrors(pod *corev1.Pod, counts map[string]float64) {
 	if pod.Status.Phase == corev1.PodFailed {
-		counts["Failed"]++
+		counts[statusFailed]++
 		return
 	}
 	allStatuses := append(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses...)

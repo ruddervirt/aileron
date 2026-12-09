@@ -25,8 +25,8 @@ CONTROLLER_GEN ?= bin/controller-gen
 ENVTEST        ?= $(shell pwd)/bin/setup-envtest
 GOLANGCI_LINT  ?= bin/golangci-lint
 KIND           ?= bin/kind
-GOLANGCI_LINT_VERSION ?= v2.11.4
-ENVTEST_K8S_VERSION   ?= 1.36.0
+GOLANGCI_LINT_VERSION ?= v2.16.0
+ENVTEST_K8S_VERSION   ?= 1.37.0
 KIND_CLUSTER_NAME ?= aileron-test
 
 # Optional bake overlay (CI passes BAKE_FILES="-f docker-bake.ci.hcl" for GHA cache).
@@ -118,7 +118,7 @@ check:
 	@$(MAKE) -j3 --no-print-directory lint test test-e2e
 
 $(CONTROLLER_GEN):
-	GOBIN=$(shell pwd)/bin go install sigs.k8s.io/controller-tools/cmd/controller-gen@v0.20.1
+	GOBIN=$(shell pwd)/bin go install sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0
 
 # Install golangci-lint from the upstream pre-built binary (~5s) instead of
 # `go install` (~2-3min cold). Pinned via GOLANGCI_LINT_VERSION.

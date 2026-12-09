@@ -93,7 +93,7 @@ func (t *TemplateProvisioner) cleanupEphemeralResources(ctx context.Context, bui
 		dvName := BuildNameForBuildVMDataVolume(BuildID(build), vmSpec.Name)
 		dv := &unstructured.Unstructured{}
 		dv.SetGroupVersionKind(schema.GroupVersionKind{
-			Group: "cdi.kubevirt.io", Version: "v1beta1", Kind: "DataVolume",
+			Group: groupCDI, Version: versionCDI, Kind: kindDataVolume,
 		})
 		dv.SetName(dvName)
 		dv.SetNamespace(buildNS)
@@ -110,7 +110,7 @@ func (t *TemplateProvisioner) cleanupEphemeralResources(ctx context.Context, bui
 			extraDVName := DiskDVName(BuildID(build), vmSpec.Name, i, disk.Name)
 			extraDV := &unstructured.Unstructured{}
 			extraDV.SetGroupVersionKind(schema.GroupVersionKind{
-				Group: "cdi.kubevirt.io", Version: "v1beta1", Kind: "DataVolume",
+				Group: groupCDI, Version: versionCDI, Kind: kindDataVolume,
 			})
 			extraDV.SetName(extraDVName)
 			extraDV.SetNamespace(buildNS)
@@ -126,12 +126,12 @@ func (t *TemplateProvisioner) cleanupEphemeralResources(ctx context.Context, bui
 	// Delete ISO clone DVs in the build namespace.
 	isoCloneList := &unstructured.UnstructuredList{}
 	isoCloneList.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "cdi.kubevirt.io", Version: "v1beta1", Kind: "DataVolumeList",
+		Group: groupCDI, Version: versionCDI, Kind: kindDataVolumeList,
 	})
 	if err := t.Client.List(ctx, isoCloneList,
 		client.InNamespace(buildNS),
 		client.MatchingLabels{
-			"ruddervirt.io/iso-clone": "true",
+			"ruddervirt.io/iso-clone": valueTrue,
 			LabelBuildID:              BuildID(build),
 		},
 	); err != nil {
@@ -219,7 +219,7 @@ func (t *TemplateProvisioner) convertToTemplate(ctx context.Context, build *v1al
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		vm := &unstructured.Unstructured{}
 		vm.SetGroupVersionKind(schema.GroupVersionKind{
-			Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine",
+			Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine,
 		})
 		if err := t.Client.Get(ctx, types.NamespacedName{Name: vmName, Namespace: namespace}, vm); err != nil {
 			return fmt.Errorf("getting build VM: %w", err)
@@ -238,7 +238,7 @@ func (t *TemplateProvisioner) convertToTemplate(ctx context.Context, build *v1al
 		// succeeded server-side even when the local Update returned
 		// conflict, so this also short-circuits that case cleanly.
 		existingLabels := vm.GetLabels()
-		if existingLabels != nil && existingLabels[LabelComponent] == "template" {
+		if existingLabels != nil && existingLabels[LabelComponent] == componentTemplate {
 			converted = false
 			return nil
 		}
@@ -251,7 +251,7 @@ func (t *TemplateProvisioner) convertToTemplate(ctx context.Context, build *v1al
 			clone.LabelVMName:   vmSpec.Name,
 			LabelBuild:          build.Name,
 			LabelBuildNamespace: build.Namespace,
-			LabelComponent:      "template",
+			LabelComponent:      componentTemplate,
 		}
 		vm.SetLabels(labels)
 
@@ -296,7 +296,7 @@ func (t *TemplateProvisioner) convertToTemplate(ctx context.Context, build *v1al
 			LabelOS:           OSForShell(vmSpec.Communicator.Shell),
 			clone.LabelVMName: vmSpec.Name,
 			LabelBuild:        build.Name,
-			LabelComponent:    "template",
+			LabelComponent:    componentTemplate,
 		}
 		_ = unstructured.SetNestedField(vm.Object, vmiLabels, "spec", "template", "metadata", "labels")
 
@@ -356,12 +356,12 @@ func (t *TemplateProvisioner) rebuildVolumes(vm *unstructured.Unstructured, buil
 
 		// Disk volumes are dataVolume-backed during the build; swap each to a
 		// persistentVolumeClaim reference for the template.
-		if _, hasDV := vol["dataVolume"]; hasDV {
+		if _, hasDV := vol[fieldDataVolume]; hasDV {
 			delete(vol, "dataVolume")
 			if name == bootDiskName {
 				// Boot disk → captured output PVC.
 				vol["persistentVolumeClaim"] = map[string]any{
-					"claimName": pvcName,
+					fieldClaimName: pvcName,
 				}
 			} else {
 				// Additional data disk → its own captured output PVC.
@@ -370,7 +370,7 @@ func (t *TemplateProvisioner) rebuildVolumes(vm *unstructured.Unstructured, buil
 					claim = BuildNameForOutputDiskDV(buildID, vmName, name)
 				}
 				vol["persistentVolumeClaim"] = map[string]any{
-					"claimName": claim,
+					fieldClaimName: claim,
 				}
 			}
 			kept = append(kept, vol)
@@ -461,19 +461,19 @@ func (t *TemplateProvisioner) rebuildNetworks(vm *unstructured.Unstructured, bui
 	interfaces := make([]any, 0, len(vmSpec.NICs))
 	for _, nic := range vmSpec.NICs {
 		networks = append(networks, map[string]any{
-			"name": nic.Name,
+			fieldName: nic.Name,
 			"multus": map[string]any{
 				"networkName": fmt.Sprintf("__template__/%s-nad", nic.Subnet),
 			},
 		})
 		iface := map[string]any{
-			"name": nic.Name,
+			fieldName: nic.Name,
 		}
 		// Bake the same binding the live VM uses so clones inherit it:
 		// managedTap (no virt-launcher DHCP) for unmanaged subnets, core
 		// bridge binding otherwise. See vm.go and featuregates.go.
 		if subnetIsUnmanaged(build, nic.Subnet) {
-			iface["binding"] = map[string]any{"name": kubevirt.UnmanagedBindingName}
+			iface["binding"] = map[string]any{fieldName: kubevirt.UnmanagedBindingName}
 		} else {
 			iface["bridge"] = map[string]any{}
 		}

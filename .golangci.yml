@@ -30,6 +30,9 @@ linters:
     modernize:
       disable:
         - omitzero
+        # Go 1.27 promoted-field literals; keep explicit ObjectMeta: metav1.ObjectMeta{...}
+        # to match Kubernetes convention.
+        - embedlit
   exclusions:
     generated: lax
     rules:

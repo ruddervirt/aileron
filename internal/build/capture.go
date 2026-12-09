@@ -207,12 +207,12 @@ func flatCopySize(srcPVC *corev1.PersistentVolumeClaim, requested resource.Quant
 
 func (d *DiskCapturer) createBlankOutputDV(ctx context.Context, build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1.BuildVM, outputNS, outputName string, srcPVC *corev1.PersistentVolumeClaim, size resource.Quantity) error {
 	storage := map[string]any{
-		"resources": map[string]any{
-			"requests": map[string]any{
-				"storage": size.String(),
+		fieldResources: map[string]any{
+			fieldRequests: map[string]any{
+				fieldStorage: size.String(),
 			},
 		},
-		"volumeMode": "Filesystem",
+		fieldVolumeMode: volumeModeFilesystem,
 	}
 	// Same storage class as the build disk, so the output stays on the
 	// same driver (clones resolve their snapshot class from it).
@@ -223,20 +223,20 @@ func (d *DiskCapturer) createBlankOutputDV(ctx context.Context, build *v1alpha1.
 	dv := &unstructured.Unstructured{
 		Object: map[string]any{
 			"apiVersion": "cdi.kubevirt.io/v1beta1",
-			"kind":       "DataVolume",
-			"metadata": map[string]any{
-				"name":      outputName,
-				"namespace": outputNS,
-				"labels": map[string]any{
+			"kind":       kindDataVolume,
+			fieldMetadata: map[string]any{
+				fieldName:      outputName,
+				fieldNamespace: outputNS,
+				fieldLabels: map[string]any{
 					LabelBuildID:        BuildID(build),
 					LabelBuild:          build.Name,
 					LabelBuildNamespace: build.Namespace,
 					LabelVM:             vmSpec.Name,
 				},
 			},
-			"spec": map[string]any{
-				"source":  map[string]any{"blank": map[string]any{}},
-				"storage": storage,
+			fieldSpec: map[string]any{
+				fieldSource:  map[string]any{dvSourceBlank: map[string]any{}},
+				fieldStorage: storage,
 			},
 		},
 	}
@@ -376,19 +376,19 @@ func diskCopyJob(build *v1alpha1.VirtualMachineBuild, vmName, jobName, ns, srcPV
 						Command:                  []string{"/bin/sh", "-c", diskCopyScript},
 						TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError,
 						VolumeMounts: []corev1.VolumeMount{
-							{Name: "src", MountPath: "/src", ReadOnly: true},
-							{Name: "dst", MountPath: "/dst"},
+							{Name: volumeSrc, MountPath: "/src", ReadOnly: true},
+							{Name: volumeDst, MountPath: "/dst"},
 						},
 					}},
 					Volumes: []corev1.Volume{
 						{
-							Name: "src",
+							Name: volumeSrc,
 							VolumeSource: corev1.VolumeSource{
 								PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: srcPVC, ReadOnly: true},
 							},
 						},
 						{
-							Name: "dst",
+							Name: volumeDst,
 							VolumeSource: corev1.VolumeSource{
 								PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: dstPVC},
 							},

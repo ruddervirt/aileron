@@ -61,9 +61,9 @@ func (s *Server) proxyVNC(w http.ResponseWriter, r *http.Request) {
 	errc := make(chan error, 2)
 	go pumpWS(browser, upstream, errc)
 	go pumpWS(upstream, browser, errc)
-	<-errc
+	reason := <-errc
 
-	s.log.Info("vnc session closed", "namespace", ns, "vmi", vmi)
+	s.log.Info("vnc session closed", "namespace", ns, "vmi", vmi, "reason", reason)
 }
 
 // pumpWS copies messages from src to dst, preserving the WebSocket message type

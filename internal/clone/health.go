@@ -24,7 +24,7 @@ const (
 )
 
 var volumeSnapshotListGVK = schema.GroupVersionKind{
-	Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshotList",
+	Group: groupSnapshot, Version: "v1", Kind: "VolumeSnapshotList",
 }
 
 // CheckTemplateHealth reports whether templateName's template can currently
@@ -183,7 +183,7 @@ func checkBaseSnapshot(ctx context.Context, c client.Client, ns, templateName, p
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(volumeSnapshotListGVK)
 	if lerr := c.List(ctx, list, client.InNamespace(ns), client.MatchingLabels{
-		LabelBaseSnapshot: "true",
+		LabelBaseSnapshot: annotationTrue,
 		LabelSourcePVC:    pvcName,
 	}); lerr != nil {
 		return "", "", false, fmt.Errorf("listing base snapshots for pvc %s: %w", pvcName, lerr)

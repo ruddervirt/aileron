@@ -63,10 +63,10 @@ func TestEnsureVPC_NeverEnablesExternal(t *testing.T) {
 func TestEnsureVPC_CorrectsDriftedExternal(t *testing.T) {
 	existing := &unstructured.Unstructured{
 		Object: map[string]any{
-			"apiVersion": "kubeovn.io/v1",
-			"kind":       "Vpc",
-			"metadata":   map[string]any{"name": "vpc1"},
-			"spec": map[string]any{
+			fieldAPIVersion: apiVersionKubeOVN,
+			fieldKind:       kindVpc,
+			fieldMetadata:   map[string]any{fieldName: "vpc1"},
+			fieldSpec: map[string]any{
 				"enableExternal": true,
 				"namespaces":     []any{testNamespace},
 			},

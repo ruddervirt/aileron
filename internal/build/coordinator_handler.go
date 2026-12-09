@@ -123,7 +123,7 @@ func (h *CoordinatorHandler) ensureCoordinatorResources(ctx context.Context, vmB
 	// NIC name for the coordinator to resolve VM IP from the VMI. The
 	// relay reaches VMs only over OVN-IPAM'd ports, and unmanaged subnets
 	// exclude their CIDR from IPAM - so the SSH NIC must be a managed one.
-	nicName := "default"
+	nicName := defaultNICName
 	nics := effectiveVMNICs(vmBuild, vmSpec)
 	if len(nics) > 0 {
 		if mgmt, ok := FirstManagedNIC(vmBuild, nics); ok {
@@ -345,7 +345,7 @@ func vncServiceURL() string {
 	}
 	ns := os.Getenv("OPERATOR_NAMESPACE")
 	if ns == "" {
-		ns = "ruddervirt-system"
+		ns = defaultOperatorNS
 	}
 	return fmt.Sprintf("ws://aileron-vncgateway.%s.svc:%d", ns, 7778)
 }

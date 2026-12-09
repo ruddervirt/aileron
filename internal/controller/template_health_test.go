@@ -46,7 +46,7 @@ func TestTemplateResourceToBuild(t *testing.T) {
 		{
 			name: "both labels present maps to the owning build",
 			obj:  labeled("web-template", "team-a"),
-			want: []types.NamespacedName{{Name: "web-template", Namespace: "team-a"}},
+			want: []types.NamespacedName{{Name: "web-template", Namespace: thBuildNS}},
 		},
 		{
 			name: "missing build label yields no request",
@@ -96,12 +96,12 @@ func templateHealthScheme(t *testing.T) *runtime.Scheme {
 	if err := corev1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
-	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine"}, &unstructured.Unstructured{})
-	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineList"}, &unstructured.UnstructuredList{})
+	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine}, &unstructured.Unstructured{})
+	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachineList}, &unstructured.UnstructuredList{})
 	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: "cdi.kubevirt.io", Version: "v1beta1", Kind: "DataVolume"}, &unstructured.Unstructured{})
 	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: "cdi.kubevirt.io", Version: "v1beta1", Kind: "DataVolumeList"}, &unstructured.UnstructuredList{})
-	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshot"}, &unstructured.Unstructured{})
-	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshotList"}, &unstructured.UnstructuredList{})
+	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: groupSnapshot, Version: "v1", Kind: kindVolumeSnapshot}, &unstructured.Unstructured{})
+	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: groupSnapshot, Version: "v1", Kind: "VolumeSnapshotList"}, &unstructured.UnstructuredList{})
 	return s
 }
 
@@ -109,22 +109,22 @@ func healthyTemplateVM() *unstructured.Unstructured {
 	return &unstructured.Unstructured{
 		Object: map[string]any{
 			"apiVersion": "kubevirt.io/v1",
-			"kind":       "VirtualMachine",
-			"metadata": map[string]any{
-				"name":      thBuildID + "-module",
+			"kind":       kindVirtualMachine,
+			fieldMetadata: map[string]any{
+				fieldName:   thBuildID + "-module",
 				"namespace": thTemplateNS,
 				"labels": map[string]any{
 					"ruddervirt.io/build":     thBuildName,
 					"ruddervirt.io/component": "template",
 				},
 			},
-			"spec": map[string]any{
+			fieldSpec: map[string]any{
 				"template": map[string]any{
-					"metadata": map[string]any{"annotations": map[string]any{}},
-					"spec": map[string]any{
+					fieldMetadata: map[string]any{"annotations": map[string]any{}},
+					fieldSpec: map[string]any{
 						"volumes": []any{
 							map[string]any{
-								"name":                  "rootdisk",
+								fieldName:               testRootDisk,
 								"persistentVolumeClaim": map[string]any{"claimName": "out-module"},
 							},
 						},

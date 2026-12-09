@@ -52,27 +52,27 @@ func TestVMAnnotationsForNICs(t *testing.T) {
 // and the route annotation.
 func TestBuildVMBindingForUnmanagedSubnet(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "fenceline", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: "fenceline", Namespace: capNS},
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			Network: &v1alpha1.Network{
-				VPCs: []v1alpha1.VPC{{Name: "vpc"}},
+				VPCs: []v1alpha1.VPC{{Name: defaultVPCName}},
 				Subnets: []v1alpha1.Subnet{
-					{Name: "mgmt", VPC: "vpc", CIDR: "10.0.1.0/24"},
-					{Name: "lan", VPC: "vpc", CIDR: "192.168.0.0/24", Unmanaged: true},
+					{Name: testSubnetMgmt, VPC: defaultVPCName, CIDR: testSubnetCIDR},
+					{Name: testSubnetLAN, VPC: defaultVPCName, CIDR: "192.168.0.0/24", Unmanaged: true},
 				},
 			},
 			VMs: []v1alpha1.BuildVM{{
 				Name:   "router",
 				Source: v1alpha1.BuildSource{Blank: true},
 				NICs: []v1alpha1.VMNIC{
-					{Name: "nic1", Subnet: "mgmt", MAC: "52:54:00:00:00:01"},
-					{Name: "nic2", Subnet: "lan", MAC: "52:54:00:00:00:02"},
+					{Name: testNIC1, Subnet: testSubnetMgmt, MAC: testMAC01},
+					{Name: testNIC2, Subnet: testSubnetLAN, MAC: "52:54:00:00:00:02"},
 				},
 			}},
 		},
 		Status: v1alpha1.VirtualMachineBuildStatus{
-			BuildID:        "vm-test1",
-			BuildNamespace: "ruddervirt-system",
+			BuildID:        testBuildID1,
+			BuildNamespace: capNS,
 		},
 	}
 
@@ -88,27 +88,27 @@ func TestBuildVMBindingForUnmanagedSubnet(t *testing.T) {
 		if !ok {
 			continue
 		}
-		name, _ := m["name"].(string)
+		name, _ := m[fieldName].(string)
 		byName[name] = m
 	}
 
 	// Managed NIC -> core bridge binding, no plugin.
-	if _, ok := byName["nic1"]["bridge"]; !ok {
+	if _, ok := byName[testNIC1]["bridge"]; !ok {
 		t.Error("managed nic1 should use core bridge binding")
 	}
-	if _, ok := byName["nic1"]["binding"]; ok {
+	if _, ok := byName[testNIC1]["binding"]; ok {
 		t.Error("managed nic1 should not reference a binding plugin")
 	}
 
 	// Unmanaged NIC -> managedTap binding plugin, no bridge.
-	binding, ok := byName["nic2"]["binding"].(map[string]any)
+	binding, ok := byName[testNIC2]["binding"].(map[string]any)
 	if !ok {
-		t.Fatalf("unmanaged nic2 should reference a binding plugin, got %#v", byName["nic2"])
+		t.Fatalf("unmanaged nic2 should reference a binding plugin, got %#v", byName[testNIC2])
 	}
-	if binding["name"] != kubevirt.UnmanagedBindingName {
-		t.Errorf("nic2 binding name = %v, want %s", binding["name"], kubevirt.UnmanagedBindingName)
+	if binding[fieldName] != kubevirt.UnmanagedBindingName {
+		t.Errorf("nic2 binding name = %v, want %s", binding[fieldName], kubevirt.UnmanagedBindingName)
 	}
-	if _, ok := byName["nic2"]["bridge"]; ok {
+	if _, ok := byName[testNIC2]["bridge"]; ok {
 		t.Error("unmanaged nic2 should not have a bridge binding")
 	}
 
@@ -131,24 +131,24 @@ func TestBuildVMBindingForUnmanagedSubnet(t *testing.T) {
 // the routes annotation and l2bridge are reserved for the clone path.
 func TestBuildVMBindingUnmanagedOverriddenManaged(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "fenceline", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: "fenceline", Namespace: capNS},
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			Network: &v1alpha1.Network{
-				VPCs: []v1alpha1.VPC{{Name: "vpc"}},
+				VPCs: []v1alpha1.VPC{{Name: defaultVPCName}},
 				Subnets: []v1alpha1.Subnet{
-					{Name: "lan", VPC: "vpc", CIDR: "192.168.1.0/24", Unmanaged: true},
+					{Name: testSubnetLAN, VPC: defaultVPCName, CIDR: testLANCIDR, Unmanaged: true},
 				},
 			},
 			VMs: []v1alpha1.BuildVM{{
 				Name:   "workstation",
 				Source: v1alpha1.BuildSource{Blank: true},
-				NICs:   []v1alpha1.VMNIC{{Name: "nic1", Subnet: "lan", MAC: "52:54:00:00:00:01"}},
+				NICs:   []v1alpha1.VMNIC{{Name: testNIC1, Subnet: testSubnetLAN, MAC: testMAC01}},
 			}},
 			BuildOverrides: &v1alpha1.BuildOverrides{
-				Subnets: []v1alpha1.SubnetOverride{{Name: "lan", Unmanaged: new(false)}},
+				Subnets: []v1alpha1.SubnetOverride{{Name: testSubnetLAN, Unmanaged: new(false)}},
 			},
 		},
-		Status: v1alpha1.VirtualMachineBuildStatus{BuildID: "vm-test1", BuildNamespace: "ruddervirt-system"},
+		Status: v1alpha1.VirtualMachineBuildStatus{BuildID: testBuildID1, BuildNamespace: capNS},
 	}
 
 	vm, err := (&VMBooter{}).buildVM(build, &build.Spec.VMs[0])
@@ -188,15 +188,15 @@ func TestBuildVMBindingUnmanagedOverriddenManaged(t *testing.T) {
 // gateway failed while apt could never reach the mirrors.
 func TestInternetEgressSubnets_OverrideManagedIsEligible(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "phonebook", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: "phonebook", Namespace: capNS},
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			Network: &v1alpha1.Network{
-				VPCs:    []v1alpha1.VPC{{Name: "private", Internet: false}},
-				Subnets: []v1alpha1.Subnet{{Name: "lan", VPC: "private", CIDR: "192.168.1.0/24", Unmanaged: true}},
+				VPCs:    []v1alpha1.VPC{{Name: testVPCPrivate, Internet: false}},
+				Subnets: []v1alpha1.Subnet{{Name: testSubnetLAN, VPC: testVPCPrivate, CIDR: testLANCIDR, Unmanaged: true}},
 			},
 			BuildOverrides: &v1alpha1.BuildOverrides{
-				VPCs:    []v1alpha1.VPCOverride{{Name: "private", Internet: new(true)}},
-				Subnets: []v1alpha1.SubnetOverride{{Name: "lan", Unmanaged: new(false)}},
+				VPCs:    []v1alpha1.VPCOverride{{Name: testVPCPrivate, Internet: new(true)}},
+				Subnets: []v1alpha1.SubnetOverride{{Name: testSubnetLAN, Unmanaged: new(false)}},
 			},
 		},
 	}
@@ -218,11 +218,11 @@ func TestInternetEgressSubnets_OverrideManagedIsEligible(t *testing.T) {
 // the build in Networking forever.
 func TestInternetEgressSubnets_BaseUnmanagedStillSkipped(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "pfsense", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: "pfsense", Namespace: capNS},
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			Network: &v1alpha1.Network{
-				VPCs:    []v1alpha1.VPC{{Name: "lab", Internet: true}},
-				Subnets: []v1alpha1.Subnet{{Name: "guest-lan", VPC: "lab", CIDR: "10.0.1.0/28", Unmanaged: true}},
+				VPCs:    []v1alpha1.VPC{{Name: testVPCLab, Internet: true}},
+				Subnets: []v1alpha1.Subnet{{Name: "guest-lan", VPC: testVPCLab, CIDR: "10.0.1.0/28", Unmanaged: true}},
 			},
 		},
 	}
@@ -242,17 +242,17 @@ func TestInternetEgressSubnets_BaseUnmanagedStillSkipped(t *testing.T) {
 // subnets owned by other VPCs (even managed ones) are not.
 func TestInternetEgressSubnets_ManagedPlusWrongVPC(t *testing.T) {
 	build := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "multi", Namespace: "ruddervirt-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: "multi", Namespace: capNS},
 		Spec: v1alpha1.VirtualMachineBuildSpec{
 			Network: &v1alpha1.Network{
 				VPCs: []v1alpha1.VPC{
-					{Name: "uplink", Internet: true},
-					{Name: "private", Internet: false},
+					{Name: testVPCUplink, Internet: true},
+					{Name: testVPCPrivate, Internet: false},
 				},
 				Subnets: []v1alpha1.Subnet{
-					{Name: "uplink", VPC: "uplink", CIDR: "10.0.1.0/24"},
-					{Name: "lan", VPC: "private", CIDR: "192.168.1.0/24"},
-					{Name: "mgmt", VPC: "uplink", CIDR: "10.0.2.0/24"},
+					{Name: testVPCUplink, VPC: testVPCUplink, CIDR: testSubnetCIDR},
+					{Name: testSubnetLAN, VPC: testVPCPrivate, CIDR: testLANCIDR},
+					{Name: testSubnetMgmt, VPC: testVPCUplink, CIDR: "10.0.2.0/24"},
 				},
 			},
 		},

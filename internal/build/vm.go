@@ -54,7 +54,7 @@ func (v *VMBooter) HandleVM(ctx context.Context, build *v1alpha1.VirtualMachineB
 	// Check if VM already exists.
 	existing := &unstructured.Unstructured{}
 	existing.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine",
+		Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine,
 	})
 	err := v.Client.Get(ctx, types.NamespacedName{Name: vmName, Namespace: buildNS}, existing)
 	if err == nil {
@@ -144,7 +144,7 @@ const syncFailureGracePeriod = 90 * time.Second
 func (v *VMBooter) checkVMI(ctx context.Context, name, namespace string) (vmiState, string, error) {
 	vmi := &unstructured.Unstructured{}
 	vmi.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineInstance",
+		Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachineInstance,
 	})
 	err := v.Client.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, vmi)
 	if err != nil {
@@ -182,7 +182,7 @@ func (v *VMBooter) checkVMI(ctx context.Context, name, namespace string) (vmiSta
 	}
 	vm := &unstructured.Unstructured{}
 	vm.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine",
+		Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine,
 	})
 	if err := v.Client.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, vm); err == nil {
 		if state, msg, since := syncFailureFromConditions(vm.Object, "VM"); state == vmiFailed && time.Since(since) >= syncFailureGracePeriod {
@@ -219,7 +219,7 @@ func syncFailureFromConditions(obj map[string]any, kind string) (vmiState, strin
 		condType, _, _ := unstructured.NestedString(cond, "type")
 		condStatus, _, _ := unstructured.NestedString(cond, "status")
 		msg, _, _ := unstructured.NestedString(cond, "message")
-		if condType == "Synchronized" && condStatus == "False" && msg != "" {
+		if condType == vmConditionSynchronized && condStatus == conditionStatusFalse && msg != "" {
 			since := time.Now()
 			if raw, found, _ := unstructured.NestedString(cond, "lastTransitionTime"); found {
 				if t, err := time.Parse(time.RFC3339, raw); err == nil {
@@ -311,13 +311,13 @@ func (v *VMBooter) buildVM(build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1
 		unmanaged := effectiveSubnetUnmanaged(build, nic.Subnet)
 
 		networks = append(networks, map[string]any{
-			"name": nic.Name,
+			fieldName: nic.Name,
 			"multus": map[string]any{
 				"networkName": fmt.Sprintf("%s/%s", buildNS, nadName),
 			},
 		})
 		iface := map[string]any{
-			"name": nic.Name,
+			fieldName: nic.Name,
 		}
 		// Unmanaged subnets are bare L2 cables: attach via the managedTap
 		// binding plugin so virt-launcher does NOT run its in-pod DHCP server
@@ -325,7 +325,7 @@ func (v *VMBooter) buildVM(build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1
 		// Managed subnets keep core bridge binding (virt-launcher serves the
 		// kube-ovn IPAM address). See internal/kubevirt/featuregates.go.
 		if unmanaged {
-			iface["binding"] = map[string]any{"name": kubevirt.UnmanagedBindingName}
+			iface["binding"] = map[string]any{fieldName: kubevirt.UnmanagedBindingName}
 		} else {
 			iface["bridge"] = map[string]any{}
 		}
@@ -389,10 +389,10 @@ func (v *VMBooter) buildVM(build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1
 		// Output disk images stay portable because virtio drivers (loaded
 		// via the autounattend's DriverPaths) work across both chipsets.
 		"machine": map[string]any{
-			"type": "pc-i440fx-rhel7.6.0",
+			fieldType: "pc-i440fx-rhel7.6.0",
 		},
-		"resources": map[string]any{
-			"requests": map[string]any{
+		fieldResources: map[string]any{
+			fieldRequests: map[string]any{
 				"cpu":    cpuRequest,
 				"memory": memoryRequest,
 			},
@@ -406,7 +406,7 @@ func (v *VMBooter) buildVM(build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1
 	if vmSpec.EFIFirmware != nil {
 		domainSpec["firmware"] = map[string]any{
 			"bootloader": map[string]any{
-				"efi": map[string]any{
+				volumeEFI: map[string]any{
 					"secureBoot": vmSpec.EFIFirmware.SecureBoot,
 				},
 			},
@@ -426,7 +426,7 @@ func (v *VMBooter) buildVM(build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1
 	// pc-i440fx has no PCIe complex, so KubeVirt 1.5+'s hotplug port
 	// pre-allocator (`virDomainPCIAddressSetGrow`) fails the domain define
 	// with "a PCIe slot is needed". This annotation skips that pre-allocation.
-	vmiAnnotations["kubevirt.io/placePCIDevicesOnRootComplex"] = "true"
+	vmiAnnotations["kubevirt.io/placePCIDevicesOnRootComplex"] = valueTrue
 
 	// Propagate the origin attribution so an external watcher can correlate
 	// VM lifecycle events back to the originating request.
@@ -446,12 +446,12 @@ func (v *VMBooter) buildVM(build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1
 	vm := &unstructured.Unstructured{
 		Object: map[string]any{
 			"apiVersion": "kubevirt.io/v1",
-			"kind":       "VirtualMachine",
-			"metadata": map[string]any{
-				"name":        vmName,
-				"namespace":   buildNS,
-				"annotations": vmAnnotations,
-				"labels": map[string]any{
+			"kind":       kindVirtualMachine,
+			fieldMetadata: map[string]any{
+				fieldName:      vmName,
+				fieldNamespace: buildNS,
+				"annotations":  vmAnnotations,
+				fieldLabels: map[string]any{
 					LabelBuildID:        buildID,
 					LabelOS:             OSForShell(vmSpec.Communicator.Shell),
 					LabelBuild:          build.Name,
@@ -459,12 +459,12 @@ func (v *VMBooter) buildVM(build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1
 					LabelVM:             vmSpec.Name,
 				},
 			},
-			"spec": map[string]any{
+			fieldSpec: map[string]any{
 				"runStrategy": "RerunOnFailure",
-				"template": map[string]any{
-					"metadata": map[string]any{
+				componentTemplate: map[string]any{
+					fieldMetadata: map[string]any{
 						"annotations": vmiAnnotations,
-						"labels": map[string]any{
+						fieldLabels: map[string]any{
 							LabelBuildID:        buildID,
 							LabelOS:             OSForShell(vmSpec.Communicator.Shell),
 							LabelBuild:          build.Name,
@@ -472,7 +472,7 @@ func (v *VMBooter) buildVM(build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1
 							LabelVM:             vmSpec.Name,
 						},
 					},
-					"spec": map[string]any{
+					fieldSpec: map[string]any{
 						"affinity":  clone.PreferredPodAffinity(LabelBuildID, buildID),
 						"dnsPolicy": "None",
 						"dnsConfig": map[string]any{
@@ -499,11 +499,11 @@ func (v *VMBooter) buildDevices(bridgeInterfaces []any, vmSpec *v1alpha1.BuildVM
 	for i, d := range vmDisks {
 		bus := d.Bus
 		if bus == "" {
-			bus = "virtio"
+			bus = busVirtio
 		}
 		disk := map[string]any{
-			"name": d.Name,
-			"disk": map[string]any{"bus": bus},
+			fieldName: d.Name,
+			fieldDisk: map[string]any{fieldBus: bus},
 		}
 		// Boot disk first, ISO second. The boot disk always gets bootOrder=1
 		// so attached data disks (e.g. a usb drive) can't be picked first and
@@ -520,14 +520,14 @@ func (v *VMBooter) buildDevices(bridgeInterfaces []any, vmSpec *v1alpha1.BuildVM
 	}
 	if vmSpec.CloudInit != nil {
 		disks = append(disks, map[string]any{
-			"name": "cloudinit",
-			"disk": map[string]any{"bus": "virtio"},
+			fieldName: cloudInitVolumeName,
+			fieldDisk: map[string]any{fieldBus: busVirtio},
 		})
 	}
 	for i := range isoCount {
 		cdrom := map[string]any{
-			"name":  fmt.Sprintf("iso%d", i),
-			"cdrom": map[string]any{"bus": "scsi"},
+			fieldName: fmt.Sprintf("iso%d", i),
+			"cdrom":   map[string]any{fieldBus: "scsi"},
 		}
 		if blankSource && i == 0 {
 			cdrom["bootOrder"] = int64(2)
@@ -553,9 +553,9 @@ func (v *VMBooter) buildDevices(bridgeInterfaces []any, vmSpec *v1alpha1.BuildVM
 		},
 		"inputs": []any{
 			map[string]any{
-				"type": "tablet",
-				"bus":  "usb",
-				"name": "tablet0",
+				fieldType: "tablet",
+				fieldBus:  "usb",
+				fieldName: "tablet0",
 			},
 		},
 	}
@@ -570,15 +570,15 @@ func (v *VMBooter) buildVolumes(dvName string, cloudInitData map[string]any, vmS
 			name = dvName // boot disk uses the source DV name
 		}
 		volumes = append(volumes, map[string]any{
-			"name": d.Name,
-			"dataVolume": map[string]any{
-				"name": name,
+			fieldName: d.Name,
+			fieldDataVolume: map[string]any{
+				fieldName: name,
 			},
 		})
 	}
 	if cloudInitData != nil {
 		volumes = append(volumes, map[string]any{
-			"name":             "cloudinit",
+			fieldName:          cloudInitVolumeName,
 			"cloudInitNoCloud": cloudInitData,
 		})
 	}
@@ -588,9 +588,9 @@ func (v *VMBooter) buildVolumes(dvName string, cloudInitData map[string]any, vmS
 		// concurrent builds. The clone is created and waited on by
 		// ISOImporter.HandleISOs before this VM is built.
 		volumes = append(volumes, map[string]any{
-			"name": fmt.Sprintf("iso%d", i),
+			fieldName: fmt.Sprintf("iso%d", i),
 			"persistentVolumeClaim": map[string]any{
-				"claimName": ISOCloneDVName(buildID, vmSpec.Name, i),
+				fieldClaimName: ISOCloneDVName(buildID, vmSpec.Name, i),
 			},
 		})
 	}
@@ -737,7 +737,7 @@ func (v *VMBooter) vmSpecDrifted(existing *unstructured.Unstructured, vmSpec *v1
 	hasCloudInit := false
 	for _, vol := range volumes {
 		if m, ok := vol.(map[string]any); ok {
-			if name, _, _ := unstructured.NestedString(m, "name"); name == "cloudinit" {
+			if name, _, _ := unstructured.NestedString(m, "name"); name == cloudInitVolumeName {
 				hasCloudInit = true
 				break
 			}

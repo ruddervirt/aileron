@@ -41,19 +41,19 @@ func cacheDV(name string, lastUsed time.Time, phase string, runningCond []string
 	dv.SetGroupVersionKind(dvGVK)
 	dv.SetName(name)
 	dv.SetNamespace("op-ns")
-	dv.SetLabels(map[string]string{"ruddervirt.io/iso-cache": "true"})
+	dv.SetLabels(map[string]string{"ruddervirt.io/iso-cache": valueTrue})
 	dv.SetAnnotations(map[string]string{
 		"ruddervirt.io/iso-last-used": lastUsed.UTC().Format(time.RFC3339),
 		"ruddervirt.io/iso-url":       "https://example.test/some.iso",
 	})
-	status := map[string]any{"phase": phase}
+	status := map[string]any{fieldPhase: phase}
 	if runningCond != nil {
-		status["conditions"] = []any{
-			map[string]any{"type": "Bound", "status": "False", "reason": "Pending"},
-			map[string]any{"type": "Running", "status": runningCond[0], "reason": runningCond[1]},
+		status[fieldConditions] = []any{
+			map[string]any{fieldType: "Bound", fieldStatus: conditionStatusFalse, fieldReason: testReasonPending},
+			map[string]any{fieldType: dvConditionRunning, fieldStatus: runningCond[0], fieldReason: runningCond[1]},
 		}
 	}
-	dv.Object["status"] = status
+	dv.Object[fieldStatus] = status
 	return dv
 }
 
@@ -80,22 +80,22 @@ func TestCleanupExpiredISOs(t *testing.T) {
 			// The importer-prime crashloop case: a dead source URL keeps the
 			// DV in a non-terminal phase forever while CDI retries.
 			name:    "expired stalled import (Running=False/Error) → reaped",
-			dv:      cacheDV("iso-c", expired, "ImportInProgress", []string{"False", "Error"}),
+			dv:      cacheDV("iso-c", expired, "ImportInProgress", []string{conditionStatusFalse, dvReasonError}),
 			deleted: true,
 		},
 		{
 			name:    "expired but actively downloading (Running=True) → kept",
-			dv:      cacheDV("iso-d", expired, "ImportInProgress", []string{"True", "Pod is running"}),
+			dv:      cacheDV("iso-d", expired, "ImportInProgress", []string{conditionStatusTrue, testPodRunningMsg}),
 			deleted: false,
 		},
 		{
 			name:    "expired, non-terminal, no error condition → kept",
-			dv:      cacheDV("iso-e", expired, "ImportScheduled", []string{"False", "Pending"}),
+			dv:      cacheDV("iso-e", expired, "ImportScheduled", []string{conditionStatusFalse, testReasonPending}),
 			deleted: false,
 		},
 		{
 			name:    "fresh stalled import → kept until TTL",
-			dv:      cacheDV("iso-f", fresh, "ImportInProgress", []string{"False", "Error"}),
+			dv:      cacheDV("iso-f", fresh, "ImportInProgress", []string{conditionStatusFalse, dvReasonError}),
 			deleted: false,
 		},
 		{
@@ -108,7 +108,7 @@ func TestCleanupExpiredISOs(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			cl := fake.NewClientBuilder().WithScheme(isoScheme(t)).WithObjects(tc.dv).Build()
-			iso := &ISOImporter{Client: cl, OperatorNS: "op-ns"}
+			iso := &ISOImporter{Client: cl, OperatorNS: testOperatorNS}
 
 			if err := iso.CleanupExpiredISOs(context.Background(), "op-ns", 24*time.Hour); err != nil {
 				t.Fatalf("CleanupExpiredISOs: %v", err)
@@ -116,7 +116,7 @@ func TestCleanupExpiredISOs(t *testing.T) {
 
 			got := &unstructured.Unstructured{}
 			got.SetGroupVersionKind(dvGVK)
-			err := cl.Get(context.Background(), types.NamespacedName{Name: tc.dv.GetName(), Namespace: "op-ns"}, got)
+			err := cl.Get(context.Background(), types.NamespacedName{Name: tc.dv.GetName(), Namespace: testOperatorNS}, got)
 			gone := err != nil
 			if gone != tc.deleted {
 				t.Errorf("DV deleted = %v, want %v (get err: %v)", gone, tc.deleted, err)
@@ -128,11 +128,11 @@ func TestCleanupExpiredISOs(t *testing.T) {
 func TestCleanupExpiredISOsSkipsClones(t *testing.T) {
 	dv := cacheDV("iso-clone", time.Now().Add(-48*time.Hour), PhaseSucceeded, nil)
 	labels := dv.GetLabels()
-	labels["ruddervirt.io/iso-clone"] = "true"
+	labels["ruddervirt.io/iso-clone"] = valueTrue
 	dv.SetLabels(labels)
 
 	cl := fake.NewClientBuilder().WithScheme(isoScheme(t)).WithObjects(dv).Build()
-	iso := &ISOImporter{Client: cl, OperatorNS: "op-ns"}
+	iso := &ISOImporter{Client: cl, OperatorNS: testOperatorNS}
 
 	if err := iso.CleanupExpiredISOs(context.Background(), "op-ns", 24*time.Hour); err != nil {
 		t.Fatalf("CleanupExpiredISOs: %v", err)
@@ -140,7 +140,7 @@ func TestCleanupExpiredISOsSkipsClones(t *testing.T) {
 
 	got := &unstructured.Unstructured{}
 	got.SetGroupVersionKind(dvGVK)
-	if err := cl.Get(context.Background(), types.NamespacedName{Name: "iso-clone", Namespace: "op-ns"}, got); err != nil {
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: "iso-clone", Namespace: testOperatorNS}, got); err != nil {
 		t.Errorf("clone DV should have been kept, got err: %v", err)
 	}
 }
@@ -149,10 +149,10 @@ func TestCleanupExpiredISOsSkipsClones(t *testing.T) {
 // on dv, for cacheImportError grace-period tests. dv must already carry a
 // Running condition (cacheDV with a non-nil runningCond).
 func withRunningTransition(dv *unstructured.Unstructured, transitioned time.Time) *unstructured.Unstructured {
-	conditions := dv.Object["status"].(map[string]any)["conditions"].([]any)
+	conditions := dv.Object[fieldStatus].(map[string]any)[fieldConditions].([]any)
 	for _, item := range conditions {
 		cond := item.(map[string]any)
-		if cond["type"] == "Running" {
+		if cond[fieldType] == dvConditionRunning {
 			cond["lastTransitionTime"] = transitioned.UTC().Format(time.RFC3339)
 		}
 	}
@@ -170,22 +170,22 @@ func TestCacheImportError(t *testing.T) {
 	}{
 		{
 			name:    "stalled and past grace period → error",
-			dv:      withRunningTransition(cacheDV("iso-a", old, "ImportInProgress", []string{"False", "Error"}), old),
+			dv:      withRunningTransition(cacheDV("iso-a", old, "ImportInProgress", []string{conditionStatusFalse, dvReasonError}), old),
 			wantErr: true,
 		},
 		{
 			name:    "stalled but within grace period → nil",
-			dv:      withRunningTransition(cacheDV("iso-b", fresh, "ImportInProgress", []string{"False", "Error"}), fresh),
+			dv:      withRunningTransition(cacheDV("iso-b", fresh, "ImportInProgress", []string{conditionStatusFalse, dvReasonError}), fresh),
 			wantErr: false,
 		},
 		{
 			name:    "actively downloading, old → nil",
-			dv:      withRunningTransition(cacheDV("iso-c", old, "ImportInProgress", []string{"True", "Pod is running"}), old),
+			dv:      withRunningTransition(cacheDV("iso-c", old, "ImportInProgress", []string{conditionStatusTrue, testPodRunningMsg}), old),
 			wantErr: false,
 		},
 		{
 			name:    "non-terminal, no error condition, old → nil",
-			dv:      withRunningTransition(cacheDV("iso-d", old, "ImportScheduled", []string{"False", "Pending"}), old),
+			dv:      withRunningTransition(cacheDV("iso-d", old, "ImportScheduled", []string{conditionStatusFalse, testReasonPending}), old),
 			wantErr: false,
 		},
 		{
@@ -197,7 +197,7 @@ func TestCacheImportError(t *testing.T) {
 			// proving the result depends only on the condition's own
 			// transition time, never on the DataVolume's age.
 			name:    "Running just transitioned to Error, DV otherwise old → nil (fresh blip, not yet stalled)",
-			dv:      withRunningTransition(cacheDV("iso-e", time.Now(), "ImportInProgress", []string{"False", "Error"}), fresh),
+			dv:      withRunningTransition(cacheDV("iso-e", time.Now(), "ImportInProgress", []string{conditionStatusFalse, dvReasonError}), fresh),
 			wantErr: false,
 		},
 	}
@@ -220,13 +220,13 @@ func TestCacheImportError(t *testing.T) {
 func TestISOImporter_EnsureCacheDV_FailsFastOnStalledImport(t *testing.T) {
 	old := time.Now().Add(-10 * time.Minute)
 	dv := withRunningTransition(cacheDV("aileron-iso-deadurl", old, "ImportInProgress",
-		[]string{"False", "Error"}), old)
+		[]string{conditionStatusFalse, dvReasonError}), old)
 	// Match the real message observed on the cluster.
-	dv.Object["status"].(map[string]any)["conditions"].([]any)[1].(map[string]any)["message"] =
+	dv.Object[fieldStatus].(map[string]any)[fieldConditions].([]any)[1].(map[string]any)[fieldMessage] =
 		"Unable to connect to http data source: expected status code 200, got 404. Status: 404 Not Found"
 
 	cl := fake.NewClientBuilder().WithScheme(isoScheme(t)).WithObjects(dv).Build()
-	iso := &ISOImporter{Client: cl, OperatorNS: "op-ns"}
+	iso := &ISOImporter{Client: cl, OperatorNS: testOperatorNS}
 
 	_, err := iso.ensureCacheDV(context.Background(), "op-ns", "aileron-iso-deadurl",
 		&v1alpha1.ISOSource{URL: "https://cdimage.kali.org/kali-2025.3/kali-linux-2025.3-installer-netinst-amd64.iso"},
@@ -245,10 +245,10 @@ func TestISOImporter_EnsureCacheDV_FailsFastOnStalledImport(t *testing.T) {
 func TestISOImporter_EnsureCacheDV_StillWaitingWithinGracePeriod(t *testing.T) {
 	fresh := time.Now()
 	dv := withRunningTransition(cacheDV("aileron-iso-fresh", fresh, "ImportInProgress",
-		[]string{"False", "Error"}), fresh)
+		[]string{conditionStatusFalse, dvReasonError}), fresh)
 
 	cl := fake.NewClientBuilder().WithScheme(isoScheme(t)).WithObjects(dv).Build()
-	iso := &ISOImporter{Client: cl, OperatorNS: "op-ns"}
+	iso := &ISOImporter{Client: cl, OperatorNS: testOperatorNS}
 
 	ready, err := iso.ensureCacheDV(context.Background(), "op-ns", "aileron-iso-fresh",
 		&v1alpha1.ISOSource{URL: "https://example.test/some.iso"}, "fresh-cache-key")

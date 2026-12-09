@@ -205,14 +205,14 @@ func (v *VolumeManager) EnsureClonePVC(ctx context.Context, cloneID string, stat
 		storageReq = "10Gi"
 	}
 
-	apiGroup := "snapshot.storage.k8s.io"
+	apiGroup := groupSnapshot
 	pvc := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      pvcName,
 			Namespace: cloneNamespace,
 			Labels: map[string]string{
-				"ruddervirt.io/clone":     cloneID,
-				"ruddervirt.io/source-vm": state.SourceVMName,
+				labelClone:    cloneID,
+				labelSourceVM: state.SourceVMName,
 			},
 			Annotations: map[string]string{
 				"cdi.kubevirt.io/storage.contentType": "kubevirt",
@@ -474,8 +474,8 @@ func RewireVMVolumes(vm *unstructured.Unstructured, volumeStates []v1alpha1.Clon
 
 		// Remove dataVolume reference and replace with persistentVolumeClaim.
 		delete(volMap, "dataVolume")
-		volMap["persistentVolumeClaim"] = map[string]any{
-			"claimName": destPVC,
+		volMap[fieldPersistentVolumeClaim] = map[string]any{
+			fieldClaimName: destPVC,
 		}
 		volumes[i] = volMap
 		changed = true
@@ -608,7 +608,7 @@ func ensureVirtualMachine(ctx context.Context, c client.Client, templateVM *unst
 	for k, v := range tmplAnn {
 		annMap[k] = v
 	}
-	annMap["kubevirt.io/placePCIDevicesOnRootComplex"] = "true"
+	annMap["kubevirt.io/placePCIDevicesOnRootComplex"] = annotationTrue
 	for _, state := range volumeStates {
 		if state.VolumeName == EFIVarsVolumeName && state.SourceVMName == templateVMName && state.PersistentVolumeClaimName != "" {
 			hookJSON, err := hookSidecarsJSON(state.PersistentVolumeClaimName)
@@ -630,11 +630,11 @@ func ensureVirtualMachine(ctx context.Context, c client.Client, templateVM *unst
 	// infer the serial-console protocol from a clone without looking up the
 	// template VM.
 	labels := map[string]string{
-		LabelBuildID:              cloneID,
-		"ruddervirt.io/clone":     cloneID,
-		"ruddervirt.io/vm":        vmShortName,
-		"ruddervirt.io/source-vm": templateVMName,
-		"ruddervirt.io/component": "clone",
+		LabelBuildID:       cloneID,
+		labelClone:         cloneID,
+		"ruddervirt.io/vm": vmShortName,
+		labelSourceVM:      templateVMName,
+		labelComponent:     "clone",
 	}
 	if osLabel := templateVM.GetLabels()["ruddervirt.io/os"]; osLabel != "" {
 		labels["ruddervirt.io/os"] = osLabel
@@ -643,10 +643,10 @@ func ensureVirtualMachine(ctx context.Context, c client.Client, templateVM *unst
 
 	// Set the same labels on the VM's pod template so VMIs inherit them.
 	podTemplateLabels := map[string]string{
-		LabelBuildID:              cloneID,
-		"ruddervirt.io/clone":     cloneID,
-		"ruddervirt.io/vm":        vmShortName,
-		"ruddervirt.io/component": "clone",
+		LabelBuildID:       cloneID,
+		labelClone:         cloneID,
+		"ruddervirt.io/vm": vmShortName,
+		labelComponent:     "clone",
 	}
 	if osLabel := templateVM.GetLabels()["ruddervirt.io/os"]; osLabel != "" {
 		podTemplateLabels["ruddervirt.io/os"] = osLabel
@@ -744,7 +744,7 @@ func CheckVMsReady(ctx context.Context, c client.Client, templateVMs []*unstruct
 	var statuses []v1alpha1.ClonedVMStatus
 
 	vmGVK := schema.GroupVersionKind{
-		Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine",
+		Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine,
 	}
 
 	for _, templateVM := range templateVMs {
@@ -848,10 +848,10 @@ func hookSidecarsJSON(pvcName string) (string, error) {
 	hooks := []map[string]any{{
 		"args":  []string{"--version", "v1alpha2"},
 		"image": img,
-		"pvc": map[string]any{
-			"name":              pvcName,
-			"volumePath":        "/efivars",
-			"sharedComputePath": "/var/run/efivars",
+		fieldPVC: map[string]any{
+			fieldName:           pvcName,
+			"volumePath":        efiVarsVolumePath,
+			"sharedComputePath": efiVarsSharedPath,
 		},
 	}}
 	data, err := json.Marshal(hooks)

@@ -49,7 +49,7 @@ func (n *NetworkSetup) Handle(ctx context.Context, build *v1alpha1.VirtualMachin
 	vpcs := build.Spec.Network.VPCs
 	if len(vpcs) == 0 && len(build.Spec.Network.Subnets) > 0 {
 		vpcs = []v1alpha1.VPC{{
-			Name:     "vpc",
+			Name:     defaultVPCName,
 			Internet: true,
 		}}
 	}

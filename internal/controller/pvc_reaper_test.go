@@ -32,8 +32,8 @@ func reaperScheme(t *testing.T) *runtime.Scheme {
 	if err := v1alpha1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
-	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine"}, &unstructured.Unstructured{})
-	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineList"}, &unstructured.UnstructuredList{})
+	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine}, &unstructured.Unstructured{})
+	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachineList}, &unstructured.UnstructuredList{})
 	return s
 }
 
@@ -59,12 +59,12 @@ func clonePVCWithExpiry(name string, expiresAt time.Time) *corev1.PersistentVolu
 
 func vmReferencingPVC(name, claimName string) *unstructured.Unstructured {
 	vm := &unstructured.Unstructured{}
-	vm.SetGroupVersionKind(schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine"})
+	vm.SetGroupVersionKind(schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine})
 	vm.SetName(name)
 	vm.SetNamespace(reaperNS)
 	_ = unstructured.SetNestedSlice(vm.Object, []any{
 		map[string]any{
-			"name":                  "rootdisk",
+			fieldName:               testRootDisk,
 			"persistentVolumeClaim": map[string]any{"claimName": claimName},
 		},
 	}, "spec", "template", "spec", "volumes")
@@ -291,18 +291,18 @@ func TestReaper_KeepsEFIVarsReferencedByHook(t *testing.T) {
 func TestReaper_ReapsOrphanedVMNS(t *testing.T) {
 	cloneVMNS := &v1alpha1.VirtualMachineNamespace{
 		ObjectMeta: metav1.ObjectMeta{Name: "ns-dead", Namespace: reaperNS},
-		Spec:       v1alpha1.VirtualMachineNamespaceSpec{OwnerRef: &v1alpha1.VirtualMachineNamespaceOwnerRef{Kind: "VirtualMachineClone", Name: "clone-x"}},
+		Spec:       v1alpha1.VirtualMachineNamespaceSpec{OwnerRef: &v1alpha1.VirtualMachineNamespaceOwnerRef{Kind: cloneOwnerKind, Name: "clone-x"}},
 	}
 	deadBuildVMNS := &v1alpha1.VirtualMachineNamespace{
 		ObjectMeta: metav1.ObjectMeta{Name: "vm-dead-build", Namespace: reaperNS},
-		Spec:       v1alpha1.VirtualMachineNamespaceSpec{OwnerRef: &v1alpha1.VirtualMachineNamespaceOwnerRef{Kind: "VirtualMachineBuild", Name: "build-gone", Namespace: reaperNS}},
+		Spec:       v1alpha1.VirtualMachineNamespaceSpec{OwnerRef: &v1alpha1.VirtualMachineNamespaceOwnerRef{Kind: kindVirtualMachineBuild, Name: "build-gone", Namespace: reaperNS}},
 	}
 	liveBuild := &v1alpha1.VirtualMachineBuild{
 		ObjectMeta: metav1.ObjectMeta{Name: "build-live", Namespace: reaperNS},
 	}
 	liveBuildVMNS := &v1alpha1.VirtualMachineNamespace{
 		ObjectMeta: metav1.ObjectMeta{Name: "vm-live-build", Namespace: reaperNS},
-		Spec:       v1alpha1.VirtualMachineNamespaceSpec{OwnerRef: &v1alpha1.VirtualMachineNamespaceOwnerRef{Kind: "VirtualMachineBuild", Name: "build-live", Namespace: reaperNS}},
+		Spec:       v1alpha1.VirtualMachineNamespaceSpec{OwnerRef: &v1alpha1.VirtualMachineNamespaceOwnerRef{Kind: kindVirtualMachineBuild, Name: "build-live", Namespace: reaperNS}},
 	}
 	c := fake.NewClientBuilder().
 		WithScheme(reaperScheme(t)).
@@ -355,7 +355,7 @@ func TestReaper_KeepsVMNS_InProgressCloneCreationWindow(t *testing.T) {
 	nascentVMNS := &v1alpha1.VirtualMachineNamespace{
 		ObjectMeta: metav1.ObjectMeta{Name: "ns-fresh", Namespace: reaperNS, Labels: map[string]string{cloneLabel: "ns-fresh"}},
 		Spec: v1alpha1.VirtualMachineNamespaceSpec{OwnerRef: &v1alpha1.VirtualMachineNamespaceOwnerRef{
-			Kind: "VirtualMachineClone", Name: "clone-provisioning", Namespace: reaperNS,
+			Kind: cloneOwnerKind, Name: "clone-provisioning", Namespace: reaperNS,
 		}},
 	}
 
@@ -363,14 +363,14 @@ func TestReaper_KeepsVMNS_InProgressCloneCreationWindow(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "clone-done", Namespace: reaperNS},
 		Status: v1alpha1.VirtualMachineCloneStatus{
 			Phase:          v1alpha1.ClonePhaseReady,
-			CloneID:        "ns-done",
+			CloneID:        testNSDone,
 			CompletionTime: &nonCompletedTime,
 		},
 	}
 	doneVMNS := &v1alpha1.VirtualMachineNamespace{
-		ObjectMeta: metav1.ObjectMeta{Name: "ns-done", Namespace: reaperNS, Labels: map[string]string{cloneLabel: "ns-done"}},
+		ObjectMeta: metav1.ObjectMeta{Name: testNSDone, Namespace: reaperNS, Labels: map[string]string{cloneLabel: testNSDone}},
 		Spec: v1alpha1.VirtualMachineNamespaceSpec{OwnerRef: &v1alpha1.VirtualMachineNamespaceOwnerRef{
-			Kind: "VirtualMachineClone", Name: "clone-done", Namespace: reaperNS,
+			Kind: cloneOwnerKind, Name: "clone-done", Namespace: reaperNS,
 		}},
 	}
 

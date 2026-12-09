@@ -38,7 +38,7 @@ import (
 var clonePhaseTransitions = prometheus.NewCounterVec(prometheus.CounterOpts{
 	Name: "aileron_clone_phase_transitions_total",
 	Help: "Total VirtualMachineClone phase transitions, labeled by the phase transitioned to.",
-}, []string{"phase"})
+}, []string{metricLabelPhase})
 
 func init() {
 	crmetrics.Registry.MustRegister(clonePhaseTransitions)
@@ -127,7 +127,7 @@ func (r *VirtualMachineCloneReconciler) Reconcile(ctx context.Context, req ctrl.
 		if err := r.Client.Patch(ctx, vmClone, finalizerPatch); err != nil {
 			return ctrl.Result{}, err
 		}
-		return ctrl.Result{Requeue: true}, nil
+		return ctrl.Result{RequeueAfter: requeueSoon}, nil
 	}
 
 	// Initialize phase.
@@ -234,7 +234,7 @@ func (r *VirtualMachineCloneReconciler) handlePending(ctx context.Context, vmClo
 	if err := r.Client.Status().Update(ctx, vmClone); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{Requeue: true}, nil
+	return ctrl.Result{RequeueAfter: requeueSoon}, nil
 }
 
 // reader returns the uncached API reader, falling back to the cached client.
@@ -270,7 +270,7 @@ func cloneVMNSWithID(vmClone *v1alpha1.VirtualMachineClone, cloneID string) *v1a
 		},
 	}
 	vmns.Labels = map[string]string{
-		"ruddervirt.io/clone": cloneID,
+		cloneLabel: cloneID,
 	}
 	return vmns
 }
@@ -295,7 +295,7 @@ func (r *VirtualMachineCloneReconciler) handleValidating(ctx context.Context, vm
 	if err := r.Client.Status().Update(ctx, vmClone); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{Requeue: true}, nil
+	return ctrl.Result{RequeueAfter: requeueSoon}, nil
 }
 
 func (r *VirtualMachineCloneReconciler) handleSnapshotSelection(ctx context.Context, vmClone *v1alpha1.VirtualMachineClone) (ctrl.Result, error) {
@@ -320,7 +320,7 @@ func (r *VirtualMachineCloneReconciler) handleSnapshotSelection(ctx context.Cont
 			if err := r.Client.Status().Update(ctx, vmClone); err != nil {
 				return ctrl.Result{}, err
 			}
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: requeueSoon}, nil
 		}
 	}
 
@@ -348,7 +348,7 @@ func (r *VirtualMachineCloneReconciler) handleSnapshotSelection(ctx context.Cont
 	meta.SetStatusCondition(&vmClone.Status.Conditions, metav1.Condition{
 		Type:    v1alpha1.CloneConditionSnapshotSelected,
 		Status:  metav1.ConditionTrue,
-		Reason:  "Ready",
+		Reason:  reasonReady,
 		Message: "all snapshots ready",
 	})
 	if r.MaxConcurrentProvisioning > 0 {
@@ -364,7 +364,7 @@ func (r *VirtualMachineCloneReconciler) handleSnapshotSelection(ctx context.Cont
 	if err := r.Client.Status().Update(ctx, vmClone); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{Requeue: true}, nil
+	return ctrl.Result{RequeueAfter: requeueSoon}, nil
 }
 
 // queuedRequeue is how often a Queued clone re-checks for a free slot.
@@ -406,7 +406,7 @@ func (r *VirtualMachineCloneReconciler) handleQueued(ctx context.Context, vmClon
 		return ctrl.Result{}, err
 	}
 	clonePhaseTransitions.WithLabelValues(string(v1alpha1.ClonePhaseVolumeProvisioning)).Inc()
-	return ctrl.Result{Requeue: true}, nil
+	return ctrl.Result{RequeueAfter: requeueSoon}, nil
 }
 
 // queuePosition counts the clones that hold a volume provisioning slot and ranks
@@ -558,7 +558,7 @@ func (r *VirtualMachineCloneReconciler) handleVolumeProvisioning(ctx context.Con
 	meta.SetStatusCondition(&vmClone.Status.Conditions, metav1.Condition{
 		Type:    v1alpha1.CloneConditionVolumesReady,
 		Status:  metav1.ConditionTrue,
-		Reason:  "Ready",
+		Reason:  reasonReady,
 		Message: "all volumes provisioned",
 	})
 	vmClone.Status.Phase = v1alpha1.ClonePhaseNetworking
@@ -567,7 +567,7 @@ func (r *VirtualMachineCloneReconciler) handleVolumeProvisioning(ctx context.Con
 	if err := r.Client.Status().Update(ctx, vmClone); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{Requeue: true}, nil
+	return ctrl.Result{RequeueAfter: requeueSoon}, nil
 }
 
 //nolint:gocyclo
@@ -595,7 +595,7 @@ func (r *VirtualMachineCloneReconciler) handleNetworking(ctx context.Context, vm
 			if err := r.Client.Status().Update(ctx, vmClone); err != nil {
 				return ctrl.Result{}, err
 			}
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: requeueSoon}, nil
 		}
 		for _, v := range topo.VPCs {
 			vpcs = append(vpcs, v1alpha1.VPC{Name: v.Name, Internet: v.Internet})
@@ -622,12 +622,12 @@ func (r *VirtualMachineCloneReconciler) handleNetworking(ctx context.Context, vm
 		if err := r.Client.Status().Update(ctx, vmClone); err != nil {
 			return ctrl.Result{}, err
 		}
-		return ctrl.Result{Requeue: true}, nil
+		return ctrl.Result{RequeueAfter: requeueSoon}, nil
 	}
 
 	cloneID := vmClone.Status.CloneID
 	labels := map[string]string{
-		"ruddervirt.io/clone": cloneID,
+		cloneLabel: cloneID,
 	}
 
 	// Ensure VPCs.
@@ -792,7 +792,7 @@ func (r *VirtualMachineCloneReconciler) handleNetworking(ctx context.Context, vm
 	meta.SetStatusCondition(&vmClone.Status.Conditions, metav1.Condition{
 		Type:    v1alpha1.CloneConditionNetworkReady,
 		Status:  metav1.ConditionTrue,
-		Reason:  "Ready",
+		Reason:  reasonReady,
 		Message: "network resources ready",
 	})
 	vmClone.Status.Phase = v1alpha1.ClonePhaseVMProvisioning
@@ -801,7 +801,7 @@ func (r *VirtualMachineCloneReconciler) handleNetworking(ctx context.Context, vm
 	if err := r.Client.Status().Update(ctx, vmClone); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{Requeue: true}, nil
+	return ctrl.Result{RequeueAfter: requeueSoon}, nil
 }
 
 // extractTopoFromTemplate reads the network topology annotation from the first
@@ -877,13 +877,13 @@ func (r *VirtualMachineCloneReconciler) handleVMProvisioning(ctx context.Context
 	meta.SetStatusCondition(&vmClone.Status.Conditions, metav1.Condition{
 		Type:    v1alpha1.CloneConditionVMProvisioned,
 		Status:  metav1.ConditionTrue,
-		Reason:  "Ready",
+		Reason:  reasonReady,
 		Message: "all VMs provisioned",
 	})
 	meta.SetStatusCondition(&vmClone.Status.Conditions, metav1.Condition{
 		Type:    v1alpha1.CloneConditionReady,
 		Status:  metav1.ConditionTrue,
-		Reason:  "Ready",
+		Reason:  reasonReady,
 		Message: "clone complete",
 	})
 
@@ -901,11 +901,11 @@ func (r *VirtualMachineCloneReconciler) handlePowerManagement(ctx context.Contex
 	// Check if any VMIs are running for this clone.
 	vmiList := &unstructured.UnstructuredList{}
 	vmiList.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineInstanceList",
+		Group: groupKubeVirt, Version: "v1", Kind: "VirtualMachineInstanceList",
 	})
 	if err := r.Client.List(ctx, vmiList,
 		client.InNamespace(cloneNS),
-		client.MatchingLabels{"ruddervirt.io/clone": cloneID},
+		client.MatchingLabels{cloneLabel: cloneID},
 	); err != nil {
 		return ctrl.Result{}, fmt.Errorf("listing clone VMIs: %w", err)
 	}
@@ -967,7 +967,7 @@ func (r *VirtualMachineCloneReconciler) handlePowerManagement(ctx context.Contex
 
 	if err := r.Client.Status().Update(ctx, vmClone); err != nil {
 		if errors.IsConflict(err) {
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: requeueSoon}, nil
 		}
 		return ctrl.Result{}, err
 	}
@@ -1004,15 +1004,15 @@ func (r *VirtualMachineCloneReconciler) handleDeletion(ctx context.Context, vmCl
 	if cloneNS != "" {
 		listOpts := []client.ListOption{
 			client.InNamespace(cloneNS),
-			client.MatchingLabels{"ruddervirt.io/clone": cloneID},
+			client.MatchingLabels{cloneLabel: cloneID},
 		}
 
 		for _, gvk := range []schema.GroupVersionKind{
-			{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineInstance"},
-			{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine"},
-			{Group: "", Version: "v1", Kind: "PersistentVolumeClaim"},
+			{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachineInstance},
+			{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine},
+			{Group: "", Version: "v1", Kind: kindPersistentVolumeClaim},
 			{Group: "k8s.cni.cncf.io", Version: "v1", Kind: "NetworkAttachmentDefinition"},
-			{Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshot"},
+			{Group: groupSnapshot, Version: "v1", Kind: kindVolumeSnapshot},
 		} {
 			list := &unstructured.UnstructuredList{}
 			list.SetGroupVersionKind(gvk)
@@ -1048,7 +1048,7 @@ func (r *VirtualMachineCloneReconciler) handleDeletion(ctx context.Context, vmCl
 			statusVPCs = vmClone.Status.Network.VPCsCreated
 			statusSubnets = vmClone.Status.Network.SubnetsCreated
 		}
-		sel := map[string]string{"ruddervirt.io/clone": cloneID}
+		sel := map[string]string{cloneLabel: cloneID}
 		done, err := network.TeardownNetwork(ctx, r.Client, cloneID, cloneNS, sel, statusVPCs, statusSubnets)
 		if err != nil {
 			logger.Error(err, "Network teardown failed, requeueing")
@@ -1157,7 +1157,7 @@ func (r *VirtualMachineCloneReconciler) failClone(ctx context.Context, vmClone *
 	meta.SetStatusCondition(&vmClone.Status.Conditions, metav1.Condition{
 		Type:    v1alpha1.CloneConditionReady,
 		Status:  metav1.ConditionFalse,
-		Reason:  "Failed",
+		Reason:  statusFailed,
 		Message: reason.Error(),
 	})
 
@@ -1308,7 +1308,7 @@ func (r *VirtualMachineCloneReconciler) SetupWithManager(mgr ctrl.Manager) error
 	// allowing automatic egress gateway scaling.
 	vmi := &unstructured.Unstructured{}
 	vmi.SetGroupVersionKind(schema.GroupVersionKind{
-		Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineInstance",
+		Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachineInstance,
 	})
 
 	return ctrl.NewControllerManagedBy(mgr).
@@ -1321,7 +1321,7 @@ func (r *VirtualMachineCloneReconciler) SetupWithManager(mgr ctrl.Manager) error
 // vmiToClone maps a VMI event to the owning VirtualMachineClone reconcile request.
 func (r *VirtualMachineCloneReconciler) vmiToClone(ctx context.Context, obj client.Object) []ctrl.Request {
 	labels := obj.GetLabels()
-	cloneID := labels["ruddervirt.io/clone"]
+	cloneID := labels[cloneLabel]
 	if cloneID == "" {
 		return nil
 	}

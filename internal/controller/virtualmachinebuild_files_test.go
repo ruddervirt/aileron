@@ -21,7 +21,7 @@ import (
 func TestFileValidationBeforeResources(t *testing.T) {
 	b := &v1alpha1.VirtualMachineBuild{Spec: v1alpha1.VirtualMachineBuildSpec{
 		HttpDirectory: &v1alpha1.HttpDirectory{Files: []v1alpha1.HttpDirectoryFileRef{{Name: "preseed.cfg"}}},
-		VMs:           []v1alpha1.BuildVM{{Name: "one", Source: v1alpha1.BuildSource{Blank: true}}},
+		VMs:           []v1alpha1.BuildVM{{Name: testOne, Source: v1alpha1.BuildSource{Blank: true}}},
 	}, Status: v1alpha1.VirtualMachineBuildStatus{BuildID: "vm-test", VirtualMachineNamespace: "vm-test"}}
 	// Nil clients intentionally panic if either handler touches resources before validation.
 	for _, handler := range []build.PhaseHandler{&pendingHandler{}, &buildingHandler{}} {
@@ -36,12 +36,12 @@ func TestReconcileRelayWaitMessage(t *testing.T) {
 	t.Setenv("OPERATOR_NAMESPACE", "default")
 	ctx := context.Background()
 	b := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "relay-wait", Namespace: "default", Finalizers: []string{finalizerName}},
-		Spec:       v1alpha1.VirtualMachineBuildSpec{VMs: []v1alpha1.BuildVM{{Name: "one", Source: v1alpha1.BuildSource{Blank: true}}}},
-		Status:     v1alpha1.VirtualMachineBuildStatus{Phase: v1alpha1.BuildPhaseBuilding, BuildID: "vm-relay-wait", BuildNamespace: "default", VMStatuses: []v1alpha1.VMBuildStatus{{Name: "one", Phase: v1alpha1.VMPhasePending}}},
+		ObjectMeta: metav1.ObjectMeta{Name: "relay-wait", Namespace: testDefaultName, Finalizers: []string{finalizerName}},
+		Spec:       v1alpha1.VirtualMachineBuildSpec{VMs: []v1alpha1.BuildVM{{Name: testOne, Source: v1alpha1.BuildSource{Blank: true}}}},
+		Status:     v1alpha1.VirtualMachineBuildStatus{Phase: v1alpha1.BuildPhaseBuilding, BuildID: "vm-relay-wait", BuildNamespace: testDefaultName, VMStatuses: []v1alpha1.VMBuildStatus{{Name: testOne, Phase: v1alpha1.VMPhasePending}}},
 	}
 	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: "vm-relay-wait-relay", Namespace: "default"},
+		ObjectMeta: metav1.ObjectMeta{Name: "vm-relay-wait-relay", Namespace: testDefaultName},
 		Status:     corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{Name: "relay", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff", Message: "pull failed"}}}}},
 	}
 	scheme := runtime.NewScheme()

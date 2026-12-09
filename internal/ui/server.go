@@ -322,8 +322,8 @@ func projectClone(c *v1alpha1.VirtualMachineClone) cloneView {
 // pattern already used in internal/build/vm.go and internal/build/shutdown.go.
 
 var (
-	vmiGVK = schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineInstance"}
-	vmGVK  = schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine"}
+	vmiGVK = schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: "VirtualMachineInstance"}
+	vmGVK  = schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine}
 )
 
 // vmiRunning reports whether the named VirtualMachineInstance exists and is

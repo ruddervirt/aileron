@@ -69,7 +69,7 @@ func TestTeardownBuildNetworkAndVMNS_DeletesNetworkAndVMNS(t *testing.T) {
 	r := &VirtualMachineBuildReconciler{Client: c}
 
 	vmBuild := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "bld", Namespace: reaperNS},
+		ObjectMeta: metav1.ObjectMeta{Name: testBuildName, Namespace: reaperNS},
 		Status: v1alpha1.VirtualMachineBuildStatus{
 			BuildID:                 buildID,
 			BuildNamespace:          reaperNS,
@@ -108,12 +108,12 @@ func TestTeardownBuildNetworkAndVMNS_DeletesNetworkAndVMNS(t *testing.T) {
 // survive.
 func TestTeardownBuildNetworkAndVMNS_LeavesOtherBuildsAlone(t *testing.T) {
 	mine := map[string]string{build.LabelBuildID: "vm-mine"}
-	theirs := map[string]string{build.LabelBuildID: "vm-other"}
+	theirs := map[string]string{build.LabelBuildID: testVMOther}
 
 	myVPC := kubeOVNObj(teardownTestVPCGVK, "vm-mine-vpc", mine)
 	otherVPC := kubeOVNObj(teardownTestVPCGVK, "vm-other-vpc", theirs)
 	otherVMNS := &v1alpha1.VirtualMachineNamespace{
-		ObjectMeta: metav1.ObjectMeta{Name: "vm-other", Namespace: reaperNS},
+		ObjectMeta: metav1.ObjectMeta{Name: testVMOther, Namespace: reaperNS},
 	}
 
 	c := fake.NewClientBuilder().WithScheme(networkTeardownScheme(t)).WithObjects(myVPC, otherVPC, otherVMNS).Build()
@@ -137,7 +137,7 @@ func TestTeardownBuildNetworkAndVMNS_LeavesOtherBuildsAlone(t *testing.T) {
 	if err := c.Get(context.Background(), types.NamespacedName{Name: "vm-other-vpc"}, got); err != nil {
 		t.Error("other build's VPC was deleted but should survive")
 	}
-	if err := c.Get(context.Background(), types.NamespacedName{Name: "vm-other", Namespace: reaperNS}, &v1alpha1.VirtualMachineNamespace{}); err != nil {
+	if err := c.Get(context.Background(), types.NamespacedName{Name: testVMOther, Namespace: reaperNS}, &v1alpha1.VirtualMachineNamespace{}); err != nil {
 		t.Error("other build's VirtualMachineNamespace was deleted but should survive")
 	}
 }

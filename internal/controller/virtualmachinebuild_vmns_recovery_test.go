@@ -19,15 +19,15 @@ import (
 // then deletes the unrelated build's resources.
 func TestFindOwnedVMNS_IgnoresSameNameDifferentNamespace(t *testing.T) {
 	vmBuild := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "ubuntu-base", Namespace: "team-a"},
+		ObjectMeta: metav1.ObjectMeta{Name: testTemplateName, Namespace: thBuildNS},
 	}
 
 	otherTeamsVMNS := v1alpha1.VirtualMachineNamespace{
 		ObjectMeta: metav1.ObjectMeta{Name: "vm-other-team"},
 		Spec: v1alpha1.VirtualMachineNamespaceSpec{
 			OwnerRef: &v1alpha1.VirtualMachineNamespaceOwnerRef{
-				Kind:      "VirtualMachineBuild",
-				Name:      "ubuntu-base",
+				Kind:      kindVirtualMachineBuild,
+				Name:      testTemplateName,
 				Namespace: "team-b",
 			},
 		},
@@ -36,9 +36,9 @@ func TestFindOwnedVMNS_IgnoresSameNameDifferentNamespace(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "vm-team-a"},
 		Spec: v1alpha1.VirtualMachineNamespaceSpec{
 			OwnerRef: &v1alpha1.VirtualMachineNamespaceOwnerRef{
-				Kind:      "VirtualMachineBuild",
-				Name:      "ubuntu-base",
-				Namespace: "team-a",
+				Kind:      kindVirtualMachineBuild,
+				Name:      testTemplateName,
+				Namespace: thBuildNS,
 			},
 		},
 	}
@@ -55,14 +55,14 @@ func TestFindOwnedVMNS_IgnoresSameNameDifferentNamespace(t *testing.T) {
 // has been created yet, or every candidate belongs to another tenant.
 func TestFindOwnedVMNS_NoMatch(t *testing.T) {
 	vmBuild := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "ubuntu-base", Namespace: "team-a"},
+		ObjectMeta: metav1.ObjectMeta{Name: testTemplateName, Namespace: thBuildNS},
 	}
 	otherTeamsVMNS := v1alpha1.VirtualMachineNamespace{
 		ObjectMeta: metav1.ObjectMeta{Name: "vm-other-team"},
 		Spec: v1alpha1.VirtualMachineNamespaceSpec{
 			OwnerRef: &v1alpha1.VirtualMachineNamespaceOwnerRef{
-				Kind:      "VirtualMachineBuild",
-				Name:      "ubuntu-base",
+				Kind:      kindVirtualMachineBuild,
+				Name:      testTemplateName,
 				Namespace: "team-b",
 			},
 		},

@@ -164,5 +164,5 @@ type GradeRequestList struct {
 }
 
 func init() {
-	SchemeBuilder.Register(&GradeRequest{}, &GradeRequestList{})
+	register(&GradeRequest{}, &GradeRequestList{})
 }

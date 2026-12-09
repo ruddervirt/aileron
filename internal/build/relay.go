@@ -74,7 +74,7 @@ func (r *RelayPodManager) EnsureRelayPod(ctx context.Context, build *v1alpha1.Vi
 		client.InNamespace(buildNS),
 		client.MatchingLabels{
 			LabelBuildID:   buildID,
-			LabelComponent: "relay",
+			LabelComponent: componentRelay,
 		},
 	); listErr == nil {
 		for i := range staleList.Items {
@@ -108,7 +108,7 @@ func (r *RelayPodManager) IsRelayReady(ctx context.Context, build *v1alpha1.Virt
 		client.InNamespace(buildNS),
 		client.MatchingLabels{
 			LabelBuildID:   buildID,
-			LabelComponent: "relay",
+			LabelComponent: componentRelay,
 		},
 	); listErr == nil {
 		for i := range staleList.Items {
@@ -198,7 +198,7 @@ func (r *RelayPodManager) buildRelayPod(build *v1alpha1.VirtualMachineBuild) (*c
 				LabelBuildID:        buildID,
 				LabelBuild:          build.Name,
 				LabelBuildNamespace: build.Namespace,
-				LabelComponent:      "relay",
+				LabelComponent:      componentRelay,
 			},
 			Annotations: podAnnotations,
 		},
@@ -206,7 +206,7 @@ func (r *RelayPodManager) buildRelayPod(build *v1alpha1.VirtualMachineBuild) (*c
 			RestartPolicy: corev1.RestartPolicyNever,
 			Containers: []corev1.Container{
 				{
-					Name:    "relay",
+					Name:    componentRelay,
 					Image:   relayImage,
 					Command: []string{"sleep", "infinity"},
 					Resources: corev1.ResourceRequirements{
@@ -229,9 +229,9 @@ func (r *RelayPodManager) buildRelayPod(build *v1alpha1.VirtualMachineBuild) (*c
 		httpdContainer := corev1.Container{
 			Name:    "httpd",
 			Image:   relayImage,
-			Command: []string{"busybox", "httpd", "-f", "-p", fmt.Sprintf("%d", HTTPPort), "-h", "/http"},
+			Command: []string{"busybox", "httpd", "-f", "-p", fmt.Sprintf("%d", HTTPPort), "-h", httpDirMountPath},
 			VolumeMounts: []corev1.VolumeMount{
-				{Name: "httpdir", MountPath: "/http", ReadOnly: true},
+				{Name: volumeHTTPDir, MountPath: httpDirMountPath, ReadOnly: true},
 			},
 			Resources: corev1.ResourceRequirements{
 				Requests: corev1.ResourceList{
@@ -250,7 +250,7 @@ func (r *RelayPodManager) buildRelayPod(build *v1alpha1.VirtualMachineBuild) (*c
 			httpdContainer.VolumeMounts[0].ReadOnly = false // init writes here
 
 			pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
-				Name:         "httpdir",
+				Name:         volumeHTTPDir,
 				VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}},
 			})
 
@@ -259,7 +259,7 @@ func (r *RelayPodManager) buildRelayPod(build *v1alpha1.VirtualMachineBuild) (*c
 			if err != nil {
 				return nil, err
 			}
-			mounts := []corev1.VolumeMount{{Name: "httpdir", MountPath: "/http"}}
+			mounts := []corev1.VolumeMount{{Name: volumeHTTPDir, MountPath: httpDirMountPath}}
 			if needsConfigMap {
 				pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
 					Name: "files-cm",

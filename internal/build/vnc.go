@@ -180,7 +180,7 @@ func vncWebSocketURL(restConfig *rest.Config, namespace, vmiName string) (string
 	}
 
 	scheme := "wss"
-	if u.Scheme == "http" {
+	if u.Scheme == schemeHTTP {
 		scheme = "ws"
 	}
 

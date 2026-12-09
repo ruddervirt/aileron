@@ -25,7 +25,7 @@ func expiryScheme(t *testing.T) *runtime.Scheme {
 func TestResolveExpiry_DefaultTTL(t *testing.T) {
 	start := metav1.NewTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	vmClone := &v1alpha1.VirtualMachineClone{
-		ObjectMeta: metav1.ObjectMeta{Name: "clone-a"},
+		ObjectMeta: metav1.ObjectMeta{Name: testCloneA},
 		Status:     v1alpha1.VirtualMachineCloneStatus{StartTime: &start},
 	}
 
@@ -42,7 +42,7 @@ func TestResolveExpiry_SpecTTLOverride(t *testing.T) {
 	start := metav1.NewTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	ttl := metav1.Duration{Duration: 2 * time.Hour}
 	vmClone := &v1alpha1.VirtualMachineClone{
-		ObjectMeta: metav1.ObjectMeta{Name: "clone-a"},
+		ObjectMeta: metav1.ObjectMeta{Name: testCloneA},
 		Spec:       v1alpha1.VirtualMachineCloneSpec{TTL: &ttl},
 		Status:     v1alpha1.VirtualMachineCloneStatus{StartTime: &start},
 	}
@@ -59,7 +59,7 @@ func TestResolveExpiry_SpecTTLOverride(t *testing.T) {
 func TestResolveExpiry_ReconcilerDefaultTTL(t *testing.T) {
 	start := metav1.NewTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	vmClone := &v1alpha1.VirtualMachineClone{
-		ObjectMeta: metav1.ObjectMeta{Name: "clone-a"},
+		ObjectMeta: metav1.ObjectMeta{Name: testCloneA},
 		Status:     v1alpha1.VirtualMachineCloneStatus{StartTime: &start},
 	}
 
@@ -84,7 +84,7 @@ func TestResolveExpiry_UsesAgeAnchorOverStartTime(t *testing.T) {
 	anchor := metav1.NewTime(time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC))
 	ttl := metav1.Duration{Duration: time.Hour}
 	vmClone := &v1alpha1.VirtualMachineClone{
-		ObjectMeta: metav1.ObjectMeta{Name: "clone-a"},
+		ObjectMeta: metav1.ObjectMeta{Name: testCloneA},
 		Spec:       v1alpha1.VirtualMachineCloneSpec{TTL: &ttl},
 		Status: v1alpha1.VirtualMachineCloneStatus{
 			StartTime: &start,
@@ -106,7 +106,7 @@ func TestResolveExpiry_InheritsPredecessorExpiresAtVerbatim(t *testing.T) {
 	predecessor := &v1alpha1.VirtualMachineClone{
 		ObjectMeta: metav1.ObjectMeta{Name: "clone-prev", UID: "uid-prev"},
 		Status: v1alpha1.VirtualMachineCloneStatus{
-			CloneID:   "ns-prev",
+			CloneID:   testNSPrev,
 			ExpiresAt: &predecessorExpiry,
 		},
 	}
@@ -119,7 +119,7 @@ func TestResolveExpiry_InheritsPredecessorExpiresAtVerbatim(t *testing.T) {
 	successor := &v1alpha1.VirtualMachineClone{
 		ObjectMeta: metav1.ObjectMeta{Name: "clone-next", UID: "uid-next"},
 		Spec: v1alpha1.VirtualMachineCloneSpec{
-			ReplacesCloneID: "ns-prev",
+			ReplacesCloneID: testNSPrev,
 			TTL:             &shortTTL,
 		},
 		Status: v1alpha1.VirtualMachineCloneStatus{StartTime: &start},
@@ -138,7 +138,7 @@ func TestResolveExpiry_ReplacesCloneIDWithoutPredecessorExpiresAtFallsThrough(t 
 	// Predecessor pre-dates this feature: it has a CloneID but no ExpiresAt.
 	predecessor := &v1alpha1.VirtualMachineClone{
 		ObjectMeta: metav1.ObjectMeta{Name: "clone-prev", UID: "uid-prev"},
-		Status:     v1alpha1.VirtualMachineCloneStatus{CloneID: "ns-prev"},
+		Status:     v1alpha1.VirtualMachineCloneStatus{CloneID: testNSPrev},
 	}
 
 	start := metav1.NewTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
@@ -146,7 +146,7 @@ func TestResolveExpiry_ReplacesCloneIDWithoutPredecessorExpiresAtFallsThrough(t 
 	successor := &v1alpha1.VirtualMachineClone{
 		ObjectMeta: metav1.ObjectMeta{Name: "clone-next", UID: "uid-next"},
 		Spec: v1alpha1.VirtualMachineCloneSpec{
-			ReplacesCloneID: "ns-prev",
+			ReplacesCloneID: testNSPrev,
 			TTL:             &ttl,
 		},
 		Status: v1alpha1.VirtualMachineCloneStatus{StartTime: &start},

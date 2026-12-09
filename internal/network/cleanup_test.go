@@ -28,7 +28,7 @@ func kubeOVNScheme() *runtime.Scheme {
 	return s
 }
 
-var ipGVK = schema.GroupVersionKind{Group: "kubeovn.io", Version: "v1", Kind: "IP"}
+var ipGVK = schema.GroupVersionKind{Group: groupKubeOVN, Version: "v1", Kind: "IP"}
 
 const testNamespace = "ruddervirt-system"
 
@@ -59,8 +59,8 @@ func exists(t *testing.T, c client.Client, gvk schema.GroupVersionKind, namespac
 
 func TestListBuildResources_FiltersByLabel(t *testing.T) {
 	ns := testNamespace
-	mine := map[string]string{"ruddervirt.io/build-id": "vm-mine"}
-	theirs := map[string]string{"ruddervirt.io/build-id": "vm-other"}
+	mine := map[string]string{testLabelBuildID: testBuildIDMine}
+	theirs := map[string]string{testLabelBuildID: "vm-other"}
 
 	c := fake.NewClientBuilder().WithScheme(kubeOVNScheme()).WithObjects(
 		kubeOVNObj(vpcGVK, "", "vm-mine-vpc", mine),
@@ -96,8 +96,8 @@ func TestListBuildResources_FiltersByLabel(t *testing.T) {
 // untouched, and done flips to true only once nothing remains.
 func TestTeardownNetwork_DeletesEverything(t *testing.T) {
 	ns := testNamespace
-	mine := map[string]string{"ruddervirt.io/build-id": "vm-mine"}
-	theirs := map[string]string{"ruddervirt.io/build-id": "vm-other"}
+	mine := map[string]string{testLabelBuildID: testBuildIDMine}
+	theirs := map[string]string{testLabelBuildID: "vm-other"}
 
 	c := fake.NewClientBuilder().WithScheme(kubeOVNScheme()).WithObjects(
 		kubeOVNObj(vpcGVK, "", "vm-mine-vpc", mine),
@@ -135,7 +135,7 @@ func TestTeardownNetwork_DeletesEverything(t *testing.T) {
 // status name lists and deleted.
 func TestTeardownNetwork_StatusFallback(t *testing.T) {
 	ns := testNamespace
-	sel := map[string]string{"ruddervirt.io/build-id": "vm-mine"}
+	sel := map[string]string{testLabelBuildID: testBuildIDMine}
 
 	// Unlabeled resources — a label sweep alone would miss these.
 	c := fake.NewClientBuilder().WithScheme(kubeOVNScheme()).WithObjects(

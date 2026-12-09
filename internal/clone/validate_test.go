@@ -31,11 +31,11 @@ func validateScheme(t *testing.T) *runtime.Scheme {
 // clone's own namespace.
 func TestFindBuild_ScopedToCloneNamespace(t *testing.T) {
 	wrongTenant := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "ubuntu-base", Namespace: "team-b"},
+		ObjectMeta: metav1.ObjectMeta{Name: healthTemplateName, Namespace: "team-b"},
 		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "wrong-build-id"},
 	}
 	rightTenant := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "ubuntu-base", Namespace: "team-a"},
+		ObjectMeta: metav1.ObjectMeta{Name: healthTemplateName, Namespace: "team-a"},
 		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "right-build-id"},
 	}
 
@@ -59,7 +59,7 @@ func TestFindBuild_ScopedToCloneNamespace(t *testing.T) {
 // matching build.
 func TestFindBuild_NoMatchInNamespace(t *testing.T) {
 	wrongTenant := &v1alpha1.VirtualMachineBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "ubuntu-base", Namespace: "team-b"},
+		ObjectMeta: metav1.ObjectMeta{Name: healthTemplateName, Namespace: "team-b"},
 		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: "wrong-build-id"},
 	}
 	cl := fake.NewClientBuilder().WithScheme(validateScheme(t)).WithObjects(wrongTenant).Build()

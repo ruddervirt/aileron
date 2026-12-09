@@ -54,7 +54,7 @@ var buildsDeletedUnclonable = prometheus.NewCounter(prometheus.CounterOpts{
 var buildPhaseTransitions = prometheus.NewCounterVec(prometheus.CounterOpts{
 	Name: "aileron_build_phase_transitions_total",
 	Help: "Total VirtualMachineBuild phase transitions, labeled by the phase transitioned to.",
-}, []string{"phase"})
+}, []string{metricLabelPhase})
 
 func init() {
 	crmetrics.Registry.MustRegister(buildsDeletedUnclonable, buildPhaseTransitions)
@@ -63,6 +63,12 @@ func init() {
 const (
 	requeueInterval = 15 * time.Second
 	finalizerName   = "ruddervirt.io/cleanup"
+
+	// requeueSoon re-runs a reconcile shortly after it advanced a phase or
+	// lost a write conflict. The write itself usually triggers a reconcile
+	// through the watch, so this delay is only a safety net. It replaces the
+	// deprecated Result.Requeue (controller-runtime v0.25).
+	requeueSoon = 1 * time.Second
 
 	// disksNormalizedAnnotation marks that disk normalization (inheriting the
 	// boot disk for buildRef sources) has already run, so it is not applied
@@ -171,7 +177,7 @@ func (r *VirtualMachineBuildReconciler) Reconcile(ctx context.Context, req ctrl.
 		if err := r.Patch(ctx, vmBuild, finalizerPatch); err != nil {
 			return ctrl.Result{}, fmt.Errorf("adding finalizer: %w", err)
 		}
-		return ctrl.Result{Requeue: true}, nil
+		return ctrl.Result{RequeueAfter: requeueSoon}, nil
 	}
 
 	// Initialize: generate BuildID, normalize spec, set initial phase.
@@ -216,9 +222,9 @@ func (r *VirtualMachineBuildReconciler) Reconcile(ctx context.Context, req ctrl.
 				annotations["ruddervirt.io/limit-messages"] = strings.Join(limMessages, "; ")
 				vmBuild.SetAnnotations(annotations)
 				if err := r.Update(ctx, vmBuild); err != nil {
-					return ctrl.Result{Requeue: true}, nil
+					return ctrl.Result{RequeueAfter: requeueSoon}, nil
 				}
-				return ctrl.Result{Requeue: true}, nil
+				return ctrl.Result{RequeueAfter: requeueSoon}, nil
 			}
 		}
 
@@ -266,10 +272,10 @@ func (r *VirtualMachineBuildReconciler) Reconcile(ctx context.Context, req ctrl.
 
 		if specChanged {
 			if err := r.Update(ctx, vmBuild); err != nil {
-				return ctrl.Result{Requeue: true}, nil
+				return ctrl.Result{RequeueAfter: requeueSoon}, nil
 			}
 			// Spec update replaces in-memory object. Requeue to re-read.
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: requeueSoon}, nil
 		}
 
 		// Step 2: Write status (buildID, phase, etc.) AFTER spec is stable.
@@ -288,7 +294,7 @@ func (r *VirtualMachineBuildReconciler) Reconcile(ctx context.Context, req ctrl.
 			return ctrl.Result{}, fmt.Errorf("setting initial status: %w", err)
 		}
 
-		return ctrl.Result{Requeue: true}, nil
+		return ctrl.Result{RequeueAfter: requeueSoon}, nil
 	}
 
 	// Guard: ensure buildID is persisted. If a previous reconcile's status
@@ -317,9 +323,9 @@ func (r *VirtualMachineBuildReconciler) Reconcile(ctx context.Context, req ctrl.
 			vmBuild.Status.VirtualMachineNamespace = vmBuild.Status.BuildID
 		}
 		if err := r.Status().Update(ctx, vmBuild); err != nil {
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: requeueSoon}, nil
 		}
-		return ctrl.Result{Requeue: true}, nil
+		return ctrl.Result{RequeueAfter: requeueSoon}, nil
 	}
 
 	if build.IsTerminal(vmBuild.Status.Phase) {
@@ -472,7 +478,7 @@ func (r *VirtualMachineBuildReconciler) Reconcile(ctx context.Context, req ctrl.
 			}
 			return ctrl.Result{}, fmt.Errorf("updating status: %w", err)
 		}
-		return ctrl.Result{Requeue: true}, nil
+		return ctrl.Result{RequeueAfter: requeueSoon}, nil
 	}
 
 	logger.Info("No status changes, requeueing", "phase", vmBuild.Status.Phase)
@@ -758,7 +764,7 @@ func (r *VirtualMachineBuildReconciler) failBuild(ctx context.Context, vmBuild *
 	if latest.Status.Phase != vmBuild.Status.Phase {
 		logger.Info("failBuild: latest phase differs from reconcile phase, skipping",
 			"latestPhase", latest.Status.Phase, "reconcilePhase", vmBuild.Status.Phase)
-		return ctrl.Result{Requeue: true}, nil
+		return ctrl.Result{RequeueAfter: requeueSoon}, nil
 	}
 	// Also check VM-level phases: if any VM has progressed forward beyond
 	// what this reconcile saw, the handler's failure is stale. But if the
@@ -772,7 +778,7 @@ func (r *VirtualMachineBuildReconciler) failBuild(ctx context.Context, vmBuild *
 		if latestVM.Phase != staleVM.Phase && staleVM.Phase != v1alpha1.VMPhaseFailed {
 			logger.Info("failBuild: VM phase diverged, skipping",
 				"vm", latestVM.Name, "latestVMPhase", latestVM.Phase, "staleVMPhase", staleVM.Phase)
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: requeueSoon}, nil
 		}
 	}
 
@@ -787,13 +793,13 @@ func (r *VirtualMachineBuildReconciler) failBuild(ctx context.Context, vmBuild *
 	now := metav1.Now()
 	latest.Status.CompletionTime = &now
 	meta.SetStatusCondition(&latest.Status.Conditions, metav1.Condition{
-		Type: "Failed", Status: metav1.ConditionTrue,
+		Type: statusFailed, Status: metav1.ConditionTrue,
 		Reason: "BuildFailed", Message: message, LastTransitionTime: now,
 	})
 	if err := r.Status().Update(ctx, latest); err != nil {
 		if errors.IsConflict(err) {
 			logger.Info("failBuild: status update conflict, will retry")
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: requeueSoon}, nil
 		}
 		logger.Error(err, "FAILBUILD STATUS UPDATE FAILED")
 		return ctrl.Result{}, fmt.Errorf("updating failed status: %w", err)
@@ -833,16 +839,16 @@ func (r *VirtualMachineBuildReconciler) cleanupBuildResources(ctx context.Contex
 	remaining := r.cleanupImporterPods(ctx, buildNS, buildID)
 
 	for _, gvk := range []schema.GroupVersionKind{
-		{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachineInstance"},
-		{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine"},
+		{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachineInstance},
+		{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine},
 		{Group: "", Version: "v1", Kind: "Pod"},
 		{Group: "batch", Version: "v1", Kind: "Job"},
 		{Group: "cdi.kubevirt.io", Version: "v1beta1", Kind: "DataVolume"},
 		// Base snapshots created by the clone controller inherit this build's
 		// build-id label, so they are cleaned up here with the build rather than
 		// leaking (their lifecycle is the build's, not any single clone's).
-		{Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshot"},
-		{Group: "", Version: "v1", Kind: "PersistentVolumeClaim"},
+		{Group: groupSnapshot, Version: "v1", Kind: kindVolumeSnapshot},
+		{Group: "", Version: "v1", Kind: kindPersistentVolumeClaim},
 		{Group: "", Version: "v1", Kind: "Secret"},
 		{Group: "", Version: "v1", Kind: "ConfigMap"},
 		{Group: "k8s.cni.cncf.io", Version: "v1", Kind: "NetworkAttachmentDefinition"},
@@ -887,7 +893,7 @@ func (r *VirtualMachineBuildReconciler) cleanupImporterPods(ctx context.Context,
 	// DataVolume's labels onto the PVC it provisions). We match importer pods
 	// to the build by these PVCs' names and UIDs.
 	pvcList := &unstructured.UnstructuredList{}
-	pvcList.SetGroupVersionKind(schema.GroupVersionKind{Version: "v1", Kind: "PersistentVolumeClaim"})
+	pvcList.SetGroupVersionKind(schema.GroupVersionKind{Version: "v1", Kind: kindPersistentVolumeClaim})
 	if err := r.List(ctx, pvcList, client.InNamespace(buildNS), client.MatchingLabels{build.LabelBuildID: buildID}); err != nil {
 		logger.Error(err, "Failed to list PVCs for importer cleanup")
 		return 0
@@ -930,7 +936,7 @@ func (r *VirtualMachineBuildReconciler) cleanupImporterPods(ctx context.Context,
 	// first means pvc-protection no longer pins them.
 	for uid := range pvcUIDs {
 		primePVC := &unstructured.Unstructured{}
-		primePVC.SetGroupVersionKind(schema.GroupVersionKind{Version: "v1", Kind: "PersistentVolumeClaim"})
+		primePVC.SetGroupVersionKind(schema.GroupVersionKind{Version: "v1", Kind: kindPersistentVolumeClaim})
 		primePVC.SetNamespace(buildNS)
 		primePVC.SetName("prime-" + uid)
 		if err := r.Delete(ctx, primePVC); err != nil {
@@ -969,7 +975,7 @@ func importerPodBelongsToBuild(pod *unstructured.Unstructured, pvcNames, pvcUIDs
 }
 
 func (r *VirtualMachineBuildReconciler) recoverConflict() ctrl.Result {
-	return ctrl.Result{Requeue: true}
+	return ctrl.Result{RequeueAfter: requeueSoon}
 }
 
 // templateHealthRequeue is the backstop poll interval for re-checking a
@@ -1149,10 +1155,10 @@ func (r *VirtualMachineBuildReconciler) setPhaseCondition(vmBuild *v1alpha1.Virt
 // SetupWithManager sets up the controller with the Manager.
 func (r *VirtualMachineBuildReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	vm := &unstructured.Unstructured{}
-	vm.SetGroupVersionKind(schema.GroupVersionKind{Group: "kubevirt.io", Version: "v1", Kind: "VirtualMachine"})
+	vm.SetGroupVersionKind(schema.GroupVersionKind{Group: groupKubeVirt, Version: "v1", Kind: kindVirtualMachine})
 
 	snap := &unstructured.Unstructured{}
-	snap.SetGroupVersionKind(schema.GroupVersionKind{Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshot"})
+	snap.SetGroupVersionKind(schema.GroupVersionKind{Group: groupSnapshot, Version: "v1", Kind: kindVolumeSnapshot})
 
 	// Only template VMs matter for template health — build-phase VMs carry
 	// the same LabelBuild/LabelBuildNamespace labels but churn constantly
@@ -1232,7 +1238,7 @@ func (h *pendingHandler) Handle(ctx context.Context, vmBuild *v1alpha1.VirtualMa
 		vmns.Namespace = OperatorNamespace()
 		vmns.Spec = v1alpha1.VirtualMachineNamespaceSpec{
 			OwnerRef: &v1alpha1.VirtualMachineNamespaceOwnerRef{
-				Kind:      "VirtualMachineBuild",
+				Kind:      kindVirtualMachineBuild,
 				Name:      vmBuild.Name,
 				Namespace: vmBuild.Namespace,
 			},
@@ -1375,14 +1381,14 @@ func (h *pendingHandler) normalizeNetwork(vmBuild *v1alpha1.VirtualMachineBuild)
 		// Check if "default" subnet already exists.
 		hasDefault := false
 		for _, s := range vmBuild.Spec.Network.Subnets {
-			if s.Name == "default" {
+			if s.Name == defaultSubnetName {
 				hasDefault = true
 				break
 			}
 		}
 		if !hasDefault {
 			vmBuild.Spec.Network.Subnets = append(vmBuild.Spec.Network.Subnets, v1alpha1.Subnet{
-				Name: "default",
+				Name: defaultSubnetName,
 				CIDR: "10.0.0.0/24",
 			})
 			changed = true
@@ -1390,8 +1396,8 @@ func (h *pendingHandler) normalizeNetwork(vmBuild *v1alpha1.VirtualMachineBuild)
 		for i := range vmBuild.Spec.VMs {
 			if len(vmBuild.Spec.VMs[i].NICs) == 0 {
 				vmBuild.Spec.VMs[i].NICs = append(vmBuild.Spec.VMs[i].NICs, v1alpha1.VMNIC{
-					Name:   "eth0",
-					Subnet: "default",
+					Name:   defaultInterfaceName,
+					Subnet: defaultSubnetName,
 				})
 				changed = true
 			}

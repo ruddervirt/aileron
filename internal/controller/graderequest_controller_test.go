@@ -33,7 +33,7 @@ func TestShortVMHashDistinguishesVMs(t *testing.T) {
 }
 
 func TestFilterGradableVMs(t *testing.T) {
-	client := v1alpha1.GradeVM{Name: "ns-x-client", Commands: []string{"echo hi"}}
+	client := v1alpha1.GradeVM{Name: "ns-x-client", Commands: []string{testCommand}}
 	server := v1alpha1.GradeVM{Name: "ns-x-server", Commands: []string{}}
 
 	t.Run("drops empty-command VMs and keeps the rest", func(t *testing.T) {
@@ -54,7 +54,7 @@ func TestFilterGradableVMs(t *testing.T) {
 	})
 
 	t.Run("rejects a commanded VM with no name", func(t *testing.T) {
-		_, reason := filterGradableVMs([]v1alpha1.GradeVM{{Name: "", Commands: []string{"echo hi"}}})
+		_, reason := filterGradableVMs([]v1alpha1.GradeVM{{Name: "", Commands: []string{testCommand}}})
 		if !strings.Contains(reason, "must have a name") {
 			t.Fatalf("reason = %q, want name error", reason)
 		}
@@ -66,12 +66,12 @@ func TestGradeVMIsOff(t *testing.T) {
 		phase string
 		want  bool
 	}{
-		{"", true},          // no VMI: VM is stopped
-		{"Succeeded", true}, // guest shut down, VMI lingers
-		{"Failed", true},    // guest crashed, VMI lingers
-		{"Running", false},
+		{"", true},           // no VMI: VM is stopped
+		{"Succeeded", true},  // guest shut down, VMI lingers
+		{statusFailed, true}, // guest crashed, VMI lingers
+		{gradeVMIPhaseRunning, false},
 		{"Pending", false},
-		{"Scheduling", false},
+		{testPhaseScheduling, false},
 		{"Scheduled", false},
 	}
 	for _, tc := range cases {
@@ -93,10 +93,10 @@ func TestGradeBootGateReady(t *testing.T) {
 		bootStartedAt *metav1.Time
 		want          bool
 	}{
-		{"already-running VM is ready immediately", "Running", false, nil, true},
-		{"auto-started VM still in grace period", "Running", true, &recent, false},
-		{"auto-started VM past grace period", "Running", true, &old, true},
-		{"auto-started VM not yet Running", "Scheduling", true, &recent, false},
+		{"already-running VM is ready immediately", gradeVMIPhaseRunning, false, nil, true},
+		{"auto-started VM still in grace period", gradeVMIPhaseRunning, true, &recent, false},
+		{"auto-started VM past grace period", gradeVMIPhaseRunning, true, &old, true},
+		{"auto-started VM not yet Running", testPhaseScheduling, true, &recent, false},
 		{"auto-started VM past grace but not Running", "Scheduled", true, &old, false},
 		{"VM off is never ready", "", false, nil, false},
 	}
@@ -122,10 +122,10 @@ func TestGradeBootTimedOut(t *testing.T) {
 		bootStartedAt *metav1.Time
 		want          bool
 	}{
-		{"not auto-started never times out", "Scheduling", false, nil, false},
-		{"within timeout", "Scheduling", true, &recent, false},
-		{"past timeout and not Running", "Scheduling", true, &old, true},
-		{"past timeout but Running", "Running", true, &old, false},
+		{"not auto-started never times out", testPhaseScheduling, false, nil, false},
+		{"within timeout", testPhaseScheduling, true, &recent, false},
+		{"past timeout and not Running", testPhaseScheduling, true, &old, true},
+		{"past timeout but Running", gradeVMIPhaseRunning, true, &old, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -185,7 +185,7 @@ func TestBuildJobForVMNameUnder63Chars(t *testing.T) {
 			gr := &v1alpha1.GradeRequest{
 				ObjectMeta: metav1.ObjectMeta{Name: tc.grName, Namespace: "ruddervirt-system"},
 			}
-			vm := &v1alpha1.GradeVM{Name: tc.vmName, Commands: []string{"echo hi"}}
+			vm := &v1alpha1.GradeVM{Name: tc.vmName, Commands: []string{testCommand}}
 
 			job, err := r.buildJobForVM(gr, vm, "SERIAL_LINUX")
 			if err != nil {
