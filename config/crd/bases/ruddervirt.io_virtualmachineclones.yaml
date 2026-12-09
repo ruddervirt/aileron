@@ -67,6 +67,15 @@ spec:
                   takes priority when the predecessor exists.
                 format: date-time
                 type: string
+              cloneID:
+                description: |-
+                  cloneID requests a fixed ID for this clone's resources. When set, the
+                  controller uses it as status.cloneID instead of generating one. The
+                  VirtualMachineNamespace of the same name must not exist, or must belong
+                  to this clone: if another resource owns it, the clone fails.
+                  Immutable once set.
+                pattern: ^ns-[0-9a-f]{32}$
+                type: string
               egressGateway:
                 description: |-
                   egressGateway controls the VpcEgressGateway for this clone.
@@ -313,6 +322,10 @@ spec:
             required:
             - templateName
             type: object
+            x-kubernetes-validations:
+            - message: cloneID is immutable
+              rule: has(self.cloneID) == has(oldSelf.cloneID) && (!has(self.cloneID)
+                || self.cloneID == oldSelf.cloneID)
           status:
             description: status defines the observed state of VirtualMachineClone.
             properties:
@@ -326,8 +339,9 @@ spec:
                 type: string
               cloneID:
                 description: |-
-                  cloneID is the unique CUID2 identifier for this clone's resources.
-                  All resources are prefixed with this ID (e.g. "vm-abc123").
+                  cloneID is the unique identifier for this clone's resources. It comes
+                  from spec.cloneID when supplied, otherwise the controller generates it.
+                  All resources are prefixed with this ID (e.g. "ns-abc123").
                 type: string
               cloneNamespace:
                 description: cloneNamespace is the namespace where cloned resources
@@ -495,6 +509,11 @@ spec:
                     ready:
                       description: ready indicates the VM is running and ready.
                       type: boolean
+                    shortName:
+                      description: |-
+                        shortName is the VM name from the build spec (spec.vms[].name), before
+                        the clone ID prefix is added and before the name is shortened.
+                      type: string
                   required:
                   - name
                   type: object

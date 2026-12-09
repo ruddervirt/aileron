@@ -756,6 +756,7 @@ func CheckVMsReady(ctx context.Context, c client.Client, templateVMs []*unstruct
 		vmName := CloneVMName(cloneID, vmShortName)
 		status := v1alpha1.ClonedVMStatus{
 			Name:      vmName,
+			ShortName: vmShortName,
 			Invisible: templateVM.GetAnnotations()[v1alpha1.AnnotationInvisible] == annotationTrue,
 		}
 

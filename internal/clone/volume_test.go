@@ -1155,3 +1155,29 @@ func TestEnsureClonePVC_LegitBindReady(t *testing.T) {
 		t.Errorf("state.Phase = %s, want %s", state.Phase, v1alpha1.CloneVolumePhasePVCBound)
 	}
 }
+
+// A long VM name is shortened in status.vmStatuses[].name, and shortName keeps
+// the original build-spec name.
+func TestCheckVMsReady_ShortNameKeepsOriginalWhenTruncated(t *testing.T) {
+	long := strings.Repeat("a", 60)
+	template := makeTemplateVM("vm-build902", long, false)
+
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+
+	statuses, _, err := CheckVMsReady(context.Background(), c, []*unstructured.Unstructured{template}, "ns-clone8", "ruddervirt-system")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(statuses) != 1 {
+		t.Fatalf("got %d statuses, want 1", len(statuses))
+	}
+	full := "ns-clone8-" + long
+	if statuses[0].Name == full || statuses[0].Name != CloneVMName("ns-clone8", long) {
+		t.Errorf("name = %q, want the shortened form of %q", statuses[0].Name, full)
+	}
+	if statuses[0].ShortName != long {
+		t.Errorf("shortName = %q, want %q", statuses[0].ShortName, long)
+	}
+}

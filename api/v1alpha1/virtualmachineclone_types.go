@@ -74,7 +74,17 @@ type VMOverride struct {
 // =============================================================================
 
 // VirtualMachineCloneSpec defines the desired state of VirtualMachineClone.
+// +kubebuilder:validation:XValidation:rule="has(self.cloneID) == has(oldSelf.cloneID) && (!has(self.cloneID) || self.cloneID == oldSelf.cloneID)",message="cloneID is immutable"
 type VirtualMachineCloneSpec struct {
+	// cloneID requests a fixed ID for this clone's resources. When set, the
+	// controller uses it as status.cloneID instead of generating one. The
+	// VirtualMachineNamespace of the same name must not exist, or must belong
+	// to this clone: if another resource owns it, the clone fails.
+	// Immutable once set.
+	// +kubebuilder:validation:Pattern=`^ns-[0-9a-f]{32}$`
+	// +optional
+	CloneID string `json:"cloneID,omitempty"`
+
 	// templateName is the name of a Succeeded VirtualMachineBuild in this
 	// VirtualMachineClone's own namespace; its status.templateNamespace holds
 	// the pre-configured template VMs and their disks to clone from.
@@ -222,6 +232,11 @@ type ClonedVMStatus struct {
 	// name is the name of the cloned VM.
 	Name string `json:"name"`
 
+	// shortName is the VM name from the build spec (spec.vms[].name), before
+	// the clone ID prefix is added and before the name is shortened.
+	// +optional
+	ShortName string `json:"shortName,omitempty"`
+
 	// ready indicates the VM is running and ready.
 	// +optional
 	Ready bool `json:"ready,omitempty"`
@@ -262,8 +277,9 @@ type VirtualMachineCloneStatus struct {
 	// +optional
 	Phase ClonePhase `json:"phase,omitempty"`
 
-	// cloneID is the unique CUID2 identifier for this clone's resources.
-	// All resources are prefixed with this ID (e.g. "vm-abc123").
+	// cloneID is the unique identifier for this clone's resources. It comes
+	// from spec.cloneID when supplied, otherwise the controller generates it.
+	// All resources are prefixed with this ID (e.g. "ns-abc123").
 	// +optional
 	CloneID string `json:"cloneID,omitempty"`
 

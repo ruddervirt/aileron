@@ -46,6 +46,9 @@ func init() {
 
 const cloneFinalizerName = "ruddervirt.io/clone-finalizer"
 
+// cloneOwnerKind is the VirtualMachineNamespace ownerRef kind for clones.
+const cloneOwnerKind = "VirtualMachineClone"
+
 // defaultCloneTTL is the built-in fallback TTL used when neither
 // spec.ttl nor DefaultCloneTTL is set. Matches the watchdog's historical
 // default max VM age (30d) so behavior is unchanged on day one of this
@@ -186,10 +189,36 @@ func (r *VirtualMachineCloneReconciler) Reconcile(ctx context.Context, req ctrl.
 }
 
 func (r *VirtualMachineCloneReconciler) handlePending(ctx context.Context, vmClone *v1alpha1.VirtualMachineClone) (ctrl.Result, error) {
-	// Generate unique clone ID for resource naming.
-	if vmClone.Status.CloneID == "" {
-		vmClone.Status.CloneID = namespace.GenerateNamespaceName("ns-")
+	// Pick the clone ID: a previously recorded one, then the caller's requested
+	// one, then a generated one. It is written to status only after the
+	// VirtualMachineNamespace ownership check below: cleanup deletes by
+	// status.cloneID, so recording an ID owned by another clone would let this
+	// clone's deletion tear down the other clone's resources.
+	cloneID := vmClone.Status.CloneID
+	if cloneID == "" {
+		cloneID = vmClone.Spec.CloneID
 	}
+	if cloneID == "" {
+		cloneID = namespace.GenerateNamespaceName("ns-")
+	}
+
+	vmns := cloneVMNSWithID(vmClone, cloneID)
+	if err := r.Client.Create(ctx, vmns); err != nil {
+		if !errors.IsAlreadyExists(err) {
+			return ctrl.Result{}, fmt.Errorf("creating VirtualMachineNamespace: %w", err)
+		}
+		existing := &v1alpha1.VirtualMachineNamespace{}
+		if err := r.reader().Get(ctx, types.NamespacedName{Name: cloneID, Namespace: OperatorNamespace()}, existing); err != nil {
+			// NotFound here means the record vanished between the create and the
+			// read: retry the create on the next pass.
+			return ctrl.Result{}, fmt.Errorf("reading existing VirtualMachineNamespace %s: %w", cloneID, err)
+		}
+		if !vmnsOwnedBy(existing, vmClone) {
+			return r.failClone(ctx, vmClone, fmt.Errorf("VirtualMachineNamespace %s is owned by another resource", cloneID))
+		}
+	}
+
+	vmClone.Status.CloneID = cloneID
 	vmClone.Status.CloneNamespace = OperatorNamespace()
 
 	if vmClone.Status.AgeAnchor == nil {
@@ -197,10 +226,6 @@ func (r *VirtualMachineCloneReconciler) handlePending(ctx context.Context, vmClo
 	}
 	if vmClone.Status.ExpiresAt == nil {
 		r.resolveExpiry(ctx, vmClone)
-	}
-
-	if err := r.Client.Create(ctx, cloneVMNS(vmClone)); err != nil && !errors.IsAlreadyExists(err) {
-		return ctrl.Result{}, fmt.Errorf("creating VirtualMachineNamespace: %w", err)
 	}
 
 	vmClone.Status.Phase = v1alpha1.ClonePhaseValidating
@@ -212,16 +237,34 @@ func (r *VirtualMachineCloneReconciler) handlePending(ctx context.Context, vmClo
 	return ctrl.Result{Requeue: true}, nil
 }
 
+// reader returns the uncached API reader, falling back to the cached client.
+func (r *VirtualMachineCloneReconciler) reader() client.Reader {
+	if r.APIReader != nil {
+		return r.APIReader
+	}
+	return r.Client
+}
+
+// vmnsOwnedBy reports whether the VirtualMachineNamespace's ownerRef names vmClone.
+func vmnsOwnedBy(vmns *v1alpha1.VirtualMachineNamespace, vmClone *v1alpha1.VirtualMachineClone) bool {
+	ref := vmns.Spec.OwnerRef
+	return ref != nil && ref.Kind == cloneOwnerKind &&
+		ref.Name == vmClone.Name && ref.Namespace == vmClone.Namespace
+}
+
 // cloneVMNS builds the per-clone VirtualMachineNamespace bookkeeping record. It owns
 // the clone's PVCs (see EnsureClonePVC), so the reaper and GC key off it.
 func cloneVMNS(vmClone *v1alpha1.VirtualMachineClone) *v1alpha1.VirtualMachineNamespace {
-	cloneID := vmClone.Status.CloneID
+	return cloneVMNSWithID(vmClone, vmClone.Status.CloneID)
+}
+
+func cloneVMNSWithID(vmClone *v1alpha1.VirtualMachineClone, cloneID string) *v1alpha1.VirtualMachineNamespace {
 	vmns := &v1alpha1.VirtualMachineNamespace{}
 	vmns.Name = cloneID
 	vmns.Namespace = OperatorNamespace()
 	vmns.Spec = v1alpha1.VirtualMachineNamespaceSpec{
 		OwnerRef: &v1alpha1.VirtualMachineNamespaceOwnerRef{
-			Kind:      "VirtualMachineClone",
+			Kind:      cloneOwnerKind,
 			Name:      vmClone.Name,
 			Namespace: vmClone.Namespace,
 		},
@@ -464,12 +507,8 @@ func (r *VirtualMachineCloneReconciler) handleVolumeProvisioning(ctx context.Con
 	// PVC owned by a UID that no longer exists. If the record is missing (deleted out
 	// from under an in-progress clone), recreate it and requeue rather than create
 	// unowned PVCs — the next pass picks up the new record's UID.
-	reader := r.APIReader
-	if reader == nil {
-		reader = r.Client
-	}
 	owner := &v1alpha1.VirtualMachineNamespace{}
-	if err := reader.Get(ctx, types.NamespacedName{Name: cloneID, Namespace: OperatorNamespace()}, owner); err != nil {
+	if err := r.reader().Get(ctx, types.NamespacedName{Name: cloneID, Namespace: OperatorNamespace()}, owner); err != nil {
 		if !errors.IsNotFound(err) {
 			return ctrl.Result{}, fmt.Errorf("getting owning VirtualMachineNamespace %s: %w", cloneID, err)
 		}
@@ -1034,13 +1073,17 @@ func (r *VirtualMachineCloneReconciler) handleDeletion(ctx context.Context, vmCl
 		}
 	}
 
-	// Delete the VirtualMachineNamespace CR.
-	if cloneID := vmClone.Status.CloneID; cloneID != "" {
-		vmns := &v1alpha1.VirtualMachineNamespace{}
-		vmns.Name = cloneID
-		vmns.Namespace = vmClone.Status.CloneNamespace
-		if err := r.Client.Delete(ctx, vmns); err != nil && !errors.IsNotFound(err) {
-			logger.Error(err, "Failed to delete VirtualMachineNamespace", "vmns", cloneID)
+	// Delete the VirtualMachineNamespace CR. When the delete arrived after the
+	// record was created but before status.cloneID was written, spec.cloneID
+	// names the record. It is used only for this owned-record lookup, never as a
+	// selector for the cleanup above.
+	vmnsName := vmClone.Status.CloneID
+	if vmnsName == "" {
+		vmnsName = vmClone.Spec.CloneID
+	}
+	if vmnsName != "" {
+		if err := r.deleteOwnedVMNS(ctx, vmClone, vmnsName); err != nil {
+			return ctrl.Result{}, err
 		}
 	}
 
@@ -1055,6 +1098,27 @@ func (r *VirtualMachineCloneReconciler) handleDeletion(ctx context.Context, vmCl
 		return ctrl.Result{}, err
 	}
 	return ctrl.Result{}, nil
+}
+
+// deleteOwnedVMNS deletes the named VirtualMachineNamespace only if vmClone owns
+// it. The UID precondition stops this pass from deleting a replacement record
+// with the same name created after the read.
+func (r *VirtualMachineCloneReconciler) deleteOwnedVMNS(ctx context.Context, vmClone *v1alpha1.VirtualMachineClone, name string) error {
+	vmns := &v1alpha1.VirtualMachineNamespace{}
+	if err := r.reader().Get(ctx, types.NamespacedName{Name: name, Namespace: OperatorNamespace()}, vmns); err != nil {
+		if errors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("reading VirtualMachineNamespace %s: %w", name, err)
+	}
+	if !vmnsOwnedBy(vmns, vmClone) {
+		log.FromContext(ctx).Info("Not deleting VirtualMachineNamespace owned by another resource", "vmns", name)
+		return nil
+	}
+	if err := r.Client.Delete(ctx, vmns, client.Preconditions{UID: &vmns.UID}); err != nil && !errors.IsNotFound(err) {
+		return fmt.Errorf("deleting VirtualMachineNamespace %s: %w", name, err)
+	}
+	return nil
 }
 
 // cloneSubnetCIDRs returns the CIDRs of the clone's subnets, derived the same
