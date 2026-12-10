@@ -26,6 +26,7 @@ ENVTEST        ?= $(shell pwd)/bin/setup-envtest
 GOLANGCI_LINT  ?= bin/golangci-lint
 KIND           ?= bin/kind
 GOLANGCI_LINT_VERSION ?= v2.16.0
+GOVULNCHECK_VERSION   ?= v1.11.0
 ENVTEST_K8S_VERSION   ?= 1.37.0
 KIND_CLUSTER_NAME ?= aileron-test
 
@@ -33,7 +34,7 @@ KIND_CLUSTER_NAME ?= aileron-test
 BAKE_FILES ?=
 DOCKER_BAKE := IMAGE_BASE=$(IMAGE_REPO) SHA_TAG=$(TAG) MOVE_LATEST=$(MOVE_LATEST) docker buildx bake $(BAKE_FILES)
 
-.PHONY: build push helm-publish generate sync-chart-crds verify-crds lint test test-e2e check
+.PHONY: build push helm-publish generate sync-chart-crds verify-crds lint vulncheck test test-e2e check
 
 # Authoritative CRD sources. Anything added here is copied into the chart by
 # sync-chart-crds and checked by verify-crds, so chart/templates/crds/ never
@@ -110,12 +111,12 @@ helm-publish:
 	helm push dist/aileron-$(CHART_VERSION).tgz $(HELM_OCI_REPO)
 
 # Run the same CI gates as the GitHub Actions workflow
-# (lint + test + test-e2e), concurrently. Re-invokes make with -j3 so a
+# (lint + vulncheck + test + test-e2e), concurrently. Re-invokes make with -j4 so a
 # plain `make check` Just Works without the caller remembering to pass -j.
 # Note: test-e2e creates and tears down a local kind cluster named
 # $(KIND_CLUSTER_NAME) — don't run this if you're using that name elsewhere.
 check:
-	@$(MAKE) -j3 --no-print-directory lint test test-e2e
+	@$(MAKE) -j4 --no-print-directory lint vulncheck test test-e2e
 
 $(CONTROLLER_GEN):
 	GOBIN=$(shell pwd)/bin go install sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0
@@ -128,6 +129,13 @@ $(GOLANGCI_LINT):
 
 lint: $(GOLANGCI_LINT)
 	$(GOLANGCI_LINT) run ./...
+
+# Report known vulnerabilities (Go vuln DB) in code paths we actually call,
+# including the Go standard library of the toolchain in use. GOTOOLCHAIN pins the
+# build to go.mod's toolchain: `go run pkg@ver` ignores go.mod, and a govulncheck
+# built with an older Go cannot type-check this module.
+vulncheck:
+	GOTOOLCHAIN=$$(go env GOVERSION) go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) -show verbose ./...
 
 $(ENVTEST):
 	GOBIN=$(shell pwd)/bin go install sigs.k8s.io/controller-runtime/tools/setup-envtest@latest
