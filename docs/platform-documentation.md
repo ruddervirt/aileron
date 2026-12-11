@@ -13,6 +13,15 @@
 | `buildLimits.maxDiskSize` | `50Gi` | Max size per disk, clamped at admission (empty = unlimited) |
 | `buildLimits.maxDiskCount` | `3` | Max disks per VM; exceeding fails the build (0 = unlimited) |
 | `buildLimits.maxVMCount` | `4` | Max VMs per build; exceeding fails the build (0 = unlimited) |
+| `overcommit.build.cpuRatio` | `2` | Build VM CPU request = declared cpu / ratio (floor 50m). The guest keeps its vCPU count. See [scaling](scaling.md) |
+| `overcommit.build.memoryRatio` | `1` | Build VM memory request = declared memory / ratio. The guest keeps its RAM |
+| `overcommit.clone.cpuRatio` | `4` | Clone VM CPU request = declared cpu / ratio (floor 50m). Applied when a clone is created |
+| `overcommit.clone.memoryRatio` | `1` | Clone VM memory request = declared memory / ratio. Keep at 1 unless KSM and node reserves are in place |
+| `vm.priorityClass.name` | `aileron-vm` | PriorityClass set on build and clone VMs (empty = none) |
+| `vm.priorityClass.create` | `true` | Create the PriorityClass with the chart (if false, it must already exist) |
+| `vm.priorityClass.value` | `-10` | Priority value. VMs are evicted before other pods of the same QoS class and never preempt (`preemptionPolicy: Never`) |
+| `kubevirt.ksm.enabled` | `true` | Set `ksmConfiguration.nodeLabelSelector` on the KubeVirt CR at startup if it is absent. Never changes or removes an existing configuration |
+| `kubevirt.ksm.nodeLabelSelector` | `{}` | Nodes that run KSM (`{}` = every node) |
 | `egressExternal.enabled` | `true` | Enable KubeOVN egress for internet access |
 | `egressExternal.cidr` | `172.17.0.0/16` | Egress subnet CIDR |
 | `egressExternal.gateway` | `172.17.0.1` | Egress gateway IP |

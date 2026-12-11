@@ -1,0 +1,16 @@
+{{- if and .Values.vm.priorityClass.create .Values.vm.priorityClass.name }}
+# Priority for build and clone VM pods. A low value makes the kubelet evict
+# VMs before other pods of the same QoS class under node pressure, and
+# preemptionPolicy Never stops VMs from preempting other pods. See
+# docs/scaling.md.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ .Values.vm.priorityClass.name }}
+  labels:
+    {{- include "aileron.labels" . | nindent 4 }}
+value: {{ .Values.vm.priorityClass.value }}
+preemptionPolicy: Never
+globalDefault: false
+description: "Aileron build and clone VMs. Evicted before other pods of the same QoS class; never preempts other pods."
+{{- end }}

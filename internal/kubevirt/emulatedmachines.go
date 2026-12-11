@@ -80,8 +80,8 @@ func EnsureEmulatedMachines(ctx context.Context, cfg *rest.Config) error {
 
 	patch := &unstructured.Unstructured{
 		Object: map[string]any{
-			"spec": map[string]any{
-				"configuration": map[string]any{
+			fieldSpec: map[string]any{
+				fieldConfiguration: map[string]any{
 					"architectureConfiguration": map[string]any{
 						"amd64": map[string]any{
 							"emulatedMachines": toInterfaceSlice(newList),

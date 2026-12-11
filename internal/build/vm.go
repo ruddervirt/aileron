@@ -28,6 +28,9 @@ import (
 type VMBooter struct {
 	Client       client.Client
 	SSHPublicKey []byte // Injected into cloud-init for provisioning access.
+	// Scheduling sets the build VM's pod requests (overcommit) and priority
+	// class. The zero value reserves the declared resources (ratio 1).
+	Scheduling clone.VMScheduling
 }
 
 func (v *VMBooter) HandleVM(ctx context.Context, build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1.BuildVM, vmStatus *v1alpha1.VMBuildStatus) (v1alpha1.VMPhase, error) {
@@ -282,7 +285,6 @@ func (v *VMBooter) buildVM(build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1
 	// cpu and memory are required by the API, so they are always set here.
 	resources := effectiveVMResources(build, vmSpec)
 	cores := cpuCores(resources.CPU)
-	cpuRequest := resources.CPU.String()
 
 	var cloudInitData map[string]any
 	if vmSpec.CloudInit != nil {
@@ -368,11 +370,9 @@ func (v *VMBooter) buildVM(build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1
 		}
 	}
 
-	// Build domain spec. cpuRequest mirrors the effective cpu quantity, so the
-	// guest's cores and its scheduler footprint come from the same per-VM knob;
-	// likewise the pod memory request is the VM's declared memory.
-	memoryRequest := resources.Memory.String()
-
+	// Build domain spec. The guest's cores come from the effective cpu
+	// quantity; the guest memory and the pod requests are set below by
+	// clone.SetResourceRequests, scaled by the build overcommit ratios.
 	domainSpec := map[string]any{
 		"cpu": map[string]any{
 			"cores": cores,
@@ -390,12 +390,6 @@ func (v *VMBooter) buildVM(build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1
 		// via the autounattend's DriverPaths) work across both chipsets.
 		"machine": map[string]any{
 			fieldType: "pc-i440fx-rhel7.6.0",
-		},
-		fieldResources: map[string]any{
-			fieldRequests: map[string]any{
-				"cpu":    cpuRequest,
-				"memory": memoryRequest,
-			},
 		},
 		"devices":          v.buildDevices(interfaces, vmSpec),
 		"logSerialConsole": true,
@@ -485,6 +479,13 @@ func (v *VMBooter) buildVM(build *v1alpha1.VirtualMachineBuild, vmSpec *v1alpha1
 				},
 			},
 		},
+	}
+
+	if err := clone.SetResourceRequests(vm, resources.CPU, resources.Memory, v.Scheduling.Overcommit); err != nil {
+		return nil, fmt.Errorf("setting resource requests: %w", err)
+	}
+	if err := clone.SetPriorityClassName(vm, v.Scheduling.PriorityClassName); err != nil {
+		return nil, fmt.Errorf("setting priority class: %w", err)
 	}
 
 	return vm, nil

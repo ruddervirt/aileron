@@ -208,15 +208,32 @@ func main() {
 		setupLog.Error(err, "Failed to ensure KubeVirt emulated machines (continuing anyway)")
 	}
 
+	// Enable KSM (identical-page merging across VMs) on the KubeVirt CR when
+	// the chart asks for it. An existing ksmConfiguration is left as it is.
+	if err := kubevirt.EnsureKSM(ctx, mgr.GetConfig(), kubevirt.KSMConfig{
+		Enabled:           os.Getenv("KUBEVIRT_KSM_ENABLED") == "true",
+		NodeLabelSelector: os.Getenv("KUBEVIRT_KSM_NODE_SELECTOR"),
+	}); err != nil {
+		setupLog.Error(err, "Failed to ensure KubeVirt KSM configuration (continuing anyway)")
+	}
+
 	buildLimits := build.LoadBuildLimits()
 	setupLog.Info("Build limits loaded", "limits", buildLimits.String())
 
+	// VM pod requests are the declared resources divided by these ratios; the
+	// guest keeps its declared vCPU count and memory. See docs/scaling.md.
+	vmPriorityClass := os.Getenv("VM_PRIORITY_CLASS_NAME")
+	buildScheduling := clone.VMScheduling{Overcommit: clone.LoadOvercommit("BUILD"), PriorityClassName: vmPriorityClass}
+	cloneScheduling := clone.VMScheduling{Overcommit: clone.LoadOvercommit("CLONE"), PriorityClassName: vmPriorityClass}
+	setupLog.Info("VM scheduling loaded", "build", buildScheduling, "clone", cloneScheduling)
+
 	if err := (&controller.VirtualMachineBuildReconciler{
-		Client:      mgr.GetClient(),
-		Scheme:      mgr.GetScheme(),
-		RESTConfig:  mgr.GetConfig(),
-		BuildLimits: buildLimits,
-		Recorder:    mgr.GetEventRecorder("virtualmachinebuild-controller"),
+		Client:       mgr.GetClient(),
+		Scheme:       mgr.GetScheme(),
+		RESTConfig:   mgr.GetConfig(),
+		BuildLimits:  buildLimits,
+		VMScheduling: buildScheduling,
+		Recorder:     mgr.GetEventRecorder("virtualmachinebuild-controller"),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "VirtualMachineBuild")
 		os.Exit(1)
@@ -233,6 +250,7 @@ func main() {
 			Start:     envDuration("CLONE_PVC_START_TIMEOUT"),
 			Provision: envDuration("CLONE_PVC_PROVISION_TIMEOUT"),
 		},
+		VMScheduling: cloneScheduling,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "VirtualMachineClone")
 		os.Exit(1)

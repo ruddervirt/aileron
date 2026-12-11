@@ -9,9 +9,11 @@ import (
 	"testing"
 
 	v1alpha1 "github.com/ruddervirt/aileron/api/v1alpha1"
+	"github.com/ruddervirt/aileron/internal/clone"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -606,5 +608,63 @@ func TestRebuildVolumes_UsesRecordedDiskClaims(t *testing.T) {
 	}
 	if got := claimName(t, volumeByName(t, vm, "scratch")); got != BuildNameForOutputDiskDV("bld", "server", "scratch") {
 		t.Errorf("scratch claim = %q, want the -out- fallback", got)
+	}
+}
+
+// TestConvertToTemplate_ResetsComputeToBaseSpec confirms that a template gets
+// the base spec's vCPU count, guest memory and unscaled requests, plus the
+// declared-resource annotations, even when the build VM ran with
+// buildOverrides resources and a build overcommit ratio.
+func TestConvertToTemplate_ResetsComputeToBaseSpec(t *testing.T) {
+	vm := &unstructured.Unstructured{}
+	vm.SetGroupVersionKind(vmGVK)
+	vm.SetName("bld-webserver")
+	vm.SetNamespace("vm-bld")
+	// The build VM as buildVM left it: override resources (4 cores, 8Gi)
+	// scaled by a build CPU ratio of 2.
+	_ = unstructured.SetNestedField(vm.Object, int64(4), domainPath("cpu", "cores")...)
+	if err := clone.SetResourceRequests(vm, resource.MustParse("4"), resource.MustParse(testMem8Gi),
+		clone.Overcommit{CPURatio: 2, MemoryRatio: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	cl := fake.NewClientBuilder().WithScheme(vmScheme(t)).WithObjects(vm).Build()
+	tp := &TemplateProvisioner{Client: cl}
+
+	build := &v1alpha1.VirtualMachineBuild{
+		ObjectMeta: metav1.ObjectMeta{Name: capBuildID, Namespace: capNS},
+		Status:     v1alpha1.VirtualMachineBuildStatus{BuildID: capBuildID},
+	}
+	vmSpec := &v1alpha1.BuildVM{
+		Name:      testWebserver,
+		Source:    v1alpha1.BuildSource{Blank: true},
+		Resources: v1alpha1.BuildResources{CPU: resource.MustParse("2"), Memory: resource.MustParse(testMem4Gi)},
+	}
+
+	if _, err := tp.convertToTemplate(context.Background(), build, "vm-bld", "bld-webserver", "bld-out-webserver", nil, vmSpec, ""); err != nil {
+		t.Fatalf("convertToTemplate: %v", err)
+	}
+
+	got := &unstructured.Unstructured{}
+	got.SetGroupVersionKind(vmGVK)
+	if err := cl.Get(context.Background(), types.NamespacedName{Name: testWebserverVMName, Namespace: testVMNamespace}, got); err != nil {
+		t.Fatalf("getting converted VM: %v", err)
+	}
+	if cores, _, _ := unstructured.NestedInt64(got.Object, domainPath("cpu", "cores")...); cores != 2 {
+		t.Errorf("cores = %d, want 2", cores)
+	}
+	if v := domainString(got, "memory", "guest"); v != testMem4Gi {
+		t.Errorf("guest memory = %q, want %s", v, testMem4Gi)
+	}
+	if v := domainString(got, fieldResources, fieldRequests, "cpu"); v != "2" {
+		t.Errorf("cpu request = %q, want 2", v)
+	}
+	if v := domainString(got, fieldResources, fieldRequests, "memory"); v != testMem4Gi {
+		t.Errorf("memory request = %q, want %s", v, testMem4Gi)
+	}
+	ann := got.GetAnnotations()
+	if ann[clone.AnnotationDeclaredCPU] != "2" || ann[clone.AnnotationDeclaredMemory] != testMem4Gi {
+		t.Errorf("declared annotations = %q/%q, want 2/4Gi",
+			ann[clone.AnnotationDeclaredCPU], ann[clone.AnnotationDeclaredMemory])
 	}
 }

@@ -363,6 +363,11 @@ func makeTemplateVM(buildID, vmShortName string, withEFI bool) *unstructured.Uns
 					fieldSpec: map[string]any{
 						"domain": map[string]any{
 							"cpu": map[string]any{"cores": int64(2)},
+							// Legacy template shape: requests equal the
+							// declared resources and no declared annotations.
+							"resources": map[string]any{
+								"requests": map[string]any{"cpu": "2", "memory": testMem4Gi},
+							},
 						},
 						fieldVolumes: []any{
 							map[string]any{
@@ -430,7 +435,7 @@ func TestEnsureVirtualMachine_SetsHookAnnotation(t *testing.T) {
 		},
 	}
 
-	err := ensureVirtualMachine(context.Background(), c, templateVM, "ns-clone1", "ruddervirt-system", "test-source", volumeStates, nil, nil, nil)
+	err := ensureVirtualMachine(context.Background(), c, templateVM, "ns-clone1", "ruddervirt-system", "test-source", volumeStates, nil, nil, nil, VMScheduling{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +482,7 @@ func TestEnsureVirtualMachine_NoHookWithoutEFI(t *testing.T) {
 		},
 	}
 
-	err := ensureVirtualMachine(context.Background(), c, templateVM, "ns-clone2", "ruddervirt-system", "test-source", volumeStates, nil, nil, nil)
+	err := ensureVirtualMachine(context.Background(), c, templateVM, "ns-clone2", "ruddervirt-system", "test-source", volumeStates, nil, nil, nil, VMScheduling{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +520,7 @@ func TestEnsureVirtualMachine_StampsExpiresAtAnnotation(t *testing.T) {
 	}
 
 	expiresAt := metav1.NewTime(time.Date(2026, 8, 22, 0, 0, 0, 0, time.UTC))
-	err := ensureVirtualMachine(context.Background(), c, templateVM, "ns-clone3", "ruddervirt-system", "test-source", volumeStates, nil, nil, &expiresAt)
+	err := ensureVirtualMachine(context.Background(), c, templateVM, "ns-clone3", "ruddervirt-system", "test-source", volumeStates, nil, nil, &expiresAt, VMScheduling{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -552,7 +557,7 @@ func TestEnsureVirtualMachine_NoExpiresAtAnnotationWhenNil(t *testing.T) {
 		},
 	}
 
-	err := ensureVirtualMachine(context.Background(), c, templateVM, "ns-clone4", "ruddervirt-system", "test-source", volumeStates, nil, nil, nil)
+	err := ensureVirtualMachine(context.Background(), c, templateVM, "ns-clone4", "ruddervirt-system", "test-source", volumeStates, nil, nil, nil, VMScheduling{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -589,7 +594,7 @@ func TestEnsureVirtualMachine_CarriesInvisibleAnnotation(t *testing.T) {
 		},
 	}
 
-	err := ensureVirtualMachine(context.Background(), c, templateVM, "ns-clone5", "ruddervirt-system", "test-source", volumeStates, nil, nil, nil)
+	err := ensureVirtualMachine(context.Background(), c, templateVM, "ns-clone5", "ruddervirt-system", "test-source", volumeStates, nil, nil, nil, VMScheduling{})
 	if err != nil {
 		t.Fatal(err)
 	}

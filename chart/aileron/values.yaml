@@ -73,6 +73,48 @@ buildLimits:
   maxDiskCount: 3     # max disks per VM (0 = unlimited); exceeding FAILS the build
   maxVMCount: 4       # max VMs per build (0 = unlimited); exceeding FAILS the build
 
+# VM overcommit. A VM keeps its declared vCPU count and guest memory; the pod
+# requests the scheduler reserves are the declared values divided by these
+# ratios (1 = reserve the full declared value). CPU requests have a 50m floor.
+# Clone ratios apply when a clone is created, so existing templates pick up a
+# change without a rebuild. See docs/scaling.md before you raise them.
+overcommit:
+  build:
+    cpuRatio: 2       # builds do heavy installs; keep this low
+    memoryRatio: 1
+  clone:
+    cpuRatio: 4       # raise toward 8 after you watch the real load
+    # Memory overcommit is off. VM pods have no memory limit, so a guest can
+    # use more than its request; under node memory pressure the kubelet
+    # evicts (kills) those VMs first. Above about 1.25 you need KSM and node
+    # reserves (system-reserved, kube-reserved). KubeVirt has no ballooning,
+    # so guests do not give memory back.
+    memoryRatio: 1
+
+# VM pods get this PriorityClass so that, under node pressure, the kubelet
+# evicts VMs before other pods of the same QoS class, and VMs never preempt
+# other pods. A pending pod at priority 0 or higher can preempt a running VM.
+vm:
+  priorityClass:
+    # Set on every build and clone VM. Empty = no priority class.
+    name: aileron-vm
+    # Create the PriorityClass with this chart. If false, the class named
+    # above must already exist, or VM pods are rejected at admission.
+    create: true
+    value: -10
+
+# KubeVirt CR settings the operator ensures at startup.
+kubevirt:
+  ksm:
+    # Enable KSM (kernel same-page merging: identical memory pages shared
+    # across VMs) through spec.configuration.ksmConfiguration. An existing
+    # ksmConfiguration on the KubeVirt CR is never changed. Disabling this
+    # does not remove an existing configuration. KSM costs CPU for scanning
+    # and opens a cross-VM timing side channel; see docs/scaling.md.
+    enabled: true
+    # Label selector for the nodes that run KSM. {} = every node.
+    nodeLabelSelector: {}
+
 # Grading: the GradeRequest reconciler (built into the core manager) runs a
 # per-VM Job that executes commands over the VM's KubeVirt serial console.
 grading:

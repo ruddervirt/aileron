@@ -9,6 +9,7 @@ import (
 	"time"
 
 	v1alpha1 "github.com/ruddervirt/aileron/api/v1alpha1"
+	"github.com/ruddervirt/aileron/internal/clone"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -296,5 +297,69 @@ func TestHandleVM_EFIOwnershipFailureDoesNotFailVM(t *testing.T) {
 	}
 	if phase == v1alpha1.VMPhaseFailed {
 		t.Error("HandleVM returned VMPhaseFailed for a transient efivars-ownership error")
+	}
+}
+
+const (
+	testMem4Gi = "4Gi"
+	testMem8Gi = "8Gi"
+)
+
+// domainPath returns the path to a VirtualMachine domain field.
+func domainPath(fields ...string) []string {
+	return append([]string{fieldSpec, "template", fieldSpec, "domain"}, fields...)
+}
+
+// domainString returns a string field under the VM's domain.
+func domainString(vm *unstructured.Unstructured, fields ...string) string {
+	v, _, _ := unstructured.NestedString(vm.Object, domainPath(fields...)...)
+	return v
+}
+
+func TestBuildVMScalesRequestsByBuildOvercommit(t *testing.T) {
+	build := buildForInvisibleTest(false)
+	build.Spec.VMs[0].Resources = v1alpha1.BuildResources{
+		CPU: resource.MustParse("2"), Memory: resource.MustParse(testMem4Gi),
+	}
+	build.Spec.BuildOverrides = &v1alpha1.BuildOverrides{
+		VMs: []v1alpha1.BuildVMOverride{{
+			Name:      testWebserver,
+			Resources: &v1alpha1.BuildResources{CPU: resource.MustParse("4"), Memory: resource.MustParse(testMem8Gi)},
+		}},
+	}
+	booter := &VMBooter{Scheduling: clone.VMScheduling{
+		Overcommit:        clone.Overcommit{CPURatio: 2, MemoryRatio: 1},
+		PriorityClassName: "aileron-vm",
+	}}
+	vm, err := booter.buildVM(build, &build.Spec.VMs[0])
+	if err != nil {
+		t.Fatalf("buildVM: %v", err)
+	}
+	// The override resources apply to the build VM; only the requests scale.
+	if cores, _, _ := unstructured.NestedInt64(vm.Object, domainPath("cpu", "cores")...); cores != 4 {
+		t.Errorf("cores = %d, want 4", cores)
+	}
+	if got := domainString(vm, "memory", "guest"); got != testMem8Gi {
+		t.Errorf("guest memory = %q, want %s", got, testMem8Gi)
+	}
+	if got := domainString(vm, fieldResources, fieldRequests, "cpu"); got != "2" {
+		t.Errorf("cpu request = %q, want 2", got)
+	}
+	if got := domainString(vm, fieldResources, fieldRequests, "memory"); got != testMem8Gi {
+		t.Errorf("memory request = %q, want %s", got, testMem8Gi)
+	}
+	if got, _, _ := unstructured.NestedString(vm.Object, fieldSpec, "template", fieldSpec, "priorityClassName"); got != "aileron-vm" {
+		t.Errorf("priorityClassName = %q, want aileron-vm", got)
+	}
+}
+
+func TestBuildVMNoPriorityClassByDefault(t *testing.T) {
+	build := buildForInvisibleTest(false)
+	vm, err := (&VMBooter{}).buildVM(build, &build.Spec.VMs[0])
+	if err != nil {
+		t.Fatalf("buildVM: %v", err)
+	}
+	if _, found, _ := unstructured.NestedString(vm.Object, fieldSpec, "template", fieldSpec, "priorityClassName"); found {
+		t.Error("priorityClassName should be unset when not configured")
 	}
 }

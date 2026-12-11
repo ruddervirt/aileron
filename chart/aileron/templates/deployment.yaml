@@ -125,6 +125,22 @@ spec:
               value: "{{ .maxVMCount }}"
             {{- end }}
             {{- end }}
+            {{- with .Values.overcommit }}
+            - name: BUILD_CPU_OVERCOMMIT
+              value: {{ .build.cpuRatio | quote }}
+            - name: BUILD_MEMORY_OVERCOMMIT
+              value: {{ .build.memoryRatio | quote }}
+            - name: CLONE_CPU_OVERCOMMIT
+              value: {{ .clone.cpuRatio | quote }}
+            - name: CLONE_MEMORY_OVERCOMMIT
+              value: {{ .clone.memoryRatio | quote }}
+            {{- end }}
+            - name: VM_PRIORITY_CLASS_NAME
+              value: {{ .Values.vm.priorityClass.name | quote }}
+            - name: KUBEVIRT_KSM_ENABLED
+              value: {{ .Values.kubevirt.ksm.enabled | quote }}
+            - name: KUBEVIRT_KSM_NODE_SELECTOR
+              value: {{ .Values.kubevirt.ksm.nodeLabelSelector | toJson | quote }}
           ports:
             - name: health
               containerPort: 8081

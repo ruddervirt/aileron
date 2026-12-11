@@ -133,7 +133,7 @@ For common cases, omit `network` or `nics`. Auto-creation covers a VPC, subnet, 
 - `buildRef` — output of a successful `VirtualMachineBuild` (`name`, `namespace`, and optionally `vmName` if multiple VMs exist). Used for [layered builds](#layered-builds).
 - `blank: true` — an empty disk, combined with `isos[]` for installs from media.
 
-**Resources & Disks** — `resources.cpu`/`resources.memory` are required. `disks[]` defaults to a single 20Gi virtio disk if not specified. The **first disk is the boot disk** and receives the source image; extra disks are blank (under `buildRef`, the boot disk is inherited, so all listed disks are new blank data disks). `disks[].bus` defaults to `virtio`; boot disks need a bootable bus — `usb` is for data/transfer only.
+**Resources & Disks** — `resources.cpu`/`resources.memory` are required. The guest gets `ceil(cpu)` vCPUs and exactly `memory` of RAM. The scheduler reserves less than that on the host: the zone's overcommit ratios divide the declared values (see [scaling](scaling.md)). Clones get the base `resources`, never `buildOverrides.vms[].resources`. `disks[]` defaults to a single 20Gi virtio disk if not specified. The **first disk is the boot disk** and receives the source image; extra disks are blank (under `buildRef`, the boot disk is inherited, so all listed disks are new blank data disks). `disks[].bus` defaults to `virtio`; boot disks need a bootable bus — `usb` is for data/transfer only.
 
 **Networking** — see [Network model](#network-model). Per-VM NICs are in `spec.vms[].nics[]`.
 

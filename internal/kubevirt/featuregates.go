@@ -30,6 +30,12 @@ var storageClassGVR = schema.GroupVersionResource{
 
 const defaultStorageClassAnnotation = "storageclass.kubernetes.io/is-default-class"
 
+// KubeVirt CR field names used in merge patches.
+const (
+	fieldSpec          = "spec"
+	fieldConfiguration = "configuration"
+)
+
 // UnmanagedBindingName is the KubeVirt network binding plugin the operator
 // registers and references on NICs attached to `unmanaged` subnets. It uses
 // domainAttachmentType=managedTap, which wires the VM tap to the pod interface
@@ -151,8 +157,8 @@ func EnsureFeatureGates(ctx context.Context, cfg *rest.Config) error {
 
 	patch := &unstructured.Unstructured{
 		Object: map[string]any{
-			"spec": map[string]any{
-				"configuration": configuration,
+			fieldSpec: map[string]any{
+				fieldConfiguration: configuration,
 			},
 		},
 	}

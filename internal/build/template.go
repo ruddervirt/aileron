@@ -262,6 +262,24 @@ func (t *TemplateProvisioner) convertToTemplate(ctx context.Context, build *v1al
 		if topoAnnotation != "" {
 			annotations[clone.AnnotationNetworkTopology] = topoAnnotation
 		}
+		// Reset compute to the base spec and record it. The build VM ran with
+		// the buildOverrides resources and the build overcommit ratio; clones
+		// must inherit the base vCPU count and guest memory instead, and derive
+		// their pod requests from the declared-resource annotations. cpu and
+		// memory are required by the API; the guard only protects against a
+		// malformed spec reaching this phase.
+		if !vmSpec.Resources.CPU.IsZero() && !vmSpec.Resources.Memory.IsZero() {
+			annotations[clone.AnnotationDeclaredCPU] = vmSpec.Resources.CPU.String()
+			annotations[clone.AnnotationDeclaredMemory] = vmSpec.Resources.Memory.String()
+			if err := unstructured.SetNestedField(vm.Object, cpuCores(vmSpec.Resources.CPU),
+				"spec", "template", "spec", "domain", "cpu", "cores"); err != nil {
+				return fmt.Errorf("setting template cores: %w", err)
+			}
+			if err := clone.SetResourceRequests(vm, vmSpec.Resources.CPU, vmSpec.Resources.Memory,
+				clone.Overcommit{CPURatio: 1, MemoryRatio: 1}); err != nil {
+				return fmt.Errorf("setting template resources: %w", err)
+			}
+		}
 		vm.SetAnnotations(annotations)
 
 		// --- spec-level ---

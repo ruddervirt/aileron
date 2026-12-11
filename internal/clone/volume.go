@@ -523,7 +523,7 @@ func pinBootDiskOrder(vm *unstructured.Unstructured) error {
 }
 
 // ensureVirtualMachine creates a cloned VM in the destination namespace.
-func ensureVirtualMachine(ctx context.Context, c client.Client, templateVM *unstructured.Unstructured, cloneID, cloneNamespace, source string, volumeStates []v1alpha1.CloneVolumeStatus, networkTopo *NetworkTopology, ageAnchor, expiresAt *metav1.Time) error {
+func ensureVirtualMachine(ctx context.Context, c client.Client, templateVM *unstructured.Unstructured, cloneID, cloneNamespace, source string, volumeStates []v1alpha1.CloneVolumeStatus, networkTopo *NetworkTopology, ageAnchor, expiresAt *metav1.Time, sched VMScheduling) error {
 	logger := log.FromContext(ctx)
 	templateVMName := templateVM.GetName()
 	vmShortName := templateVMShortName(templateVM)
@@ -583,6 +583,13 @@ func ensureVirtualMachine(ctx context.Context, c client.Client, templateVM *unst
 	// drive) be picked first, which drops the firmware into the EFI shell.
 	if err := pinBootDiskOrder(vm); err != nil {
 		return fmt.Errorf("pinning boot order on VM %s: %w", cloneVMName, err)
+	}
+
+	// Derive the pod requests from the template's declared resources and the
+	// clone overcommit ratios, so existing templates pick up a ratio change
+	// without a rebuild. Also sets the priority class and pod affinity.
+	if err := applyCloneScheduling(vm, templateVM, cloneID, sched); err != nil {
+		return fmt.Errorf("VM %s: %w", cloneVMName, err)
 	}
 
 	// Unconditionally clamp dnsPolicy/dnsConfig. The CRD does not expose these
@@ -701,13 +708,6 @@ func ensureVirtualMachine(ctx context.Context, c client.Client, templateVM *unst
 		return err
 	}
 
-	// Prefer co-locating cloned VMs from the same clone on the same node.
-	if err := unstructured.SetNestedField(vm.Object,
-		PreferredPodAffinity("ruddervirt.io/clone", cloneID),
-		"spec", "template", "spec", "affinity"); err != nil {
-		return fmt.Errorf("setting pod affinity on VM %s: %w", cloneVMName, err)
-	}
-
 	if err := c.Create(ctx, vm); err != nil {
 		if errors.IsAlreadyExists(err) {
 			return nil
@@ -725,10 +725,11 @@ func ensureVirtualMachine(ctx context.Context, c client.Client, templateVM *unst
 // uses it instead of the VM's own creationTimestamp for age checks. When
 // expiresAt is non-nil, it is stamped as the ruddervirt.io/expires-at
 // annotation — the explicit, opt-in deletion trigger the watchdog prefers
-// over any age-based heuristic.
-func EnsureVMs(ctx context.Context, c client.Client, templateVMs []*unstructured.Unstructured, cloneID, cloneNamespace, source string, volumeStates []v1alpha1.CloneVolumeStatus, networkTopo *NetworkTopology, ageAnchor, expiresAt *metav1.Time) error {
+// over any age-based heuristic. sched sets each VM's pod requests (clone
+// overcommit) and priority class.
+func EnsureVMs(ctx context.Context, c client.Client, templateVMs []*unstructured.Unstructured, cloneID, cloneNamespace, source string, volumeStates []v1alpha1.CloneVolumeStatus, networkTopo *NetworkTopology, ageAnchor, expiresAt *metav1.Time, sched VMScheduling) error {
 	for _, vm := range templateVMs {
-		if err := ensureVirtualMachine(ctx, c, vm, cloneID, cloneNamespace, source, volumeStates, networkTopo, ageAnchor, expiresAt); err != nil {
+		if err := ensureVirtualMachine(ctx, c, vm, cloneID, cloneNamespace, source, volumeStates, networkTopo, ageAnchor, expiresAt, sched); err != nil {
 			return err
 		}
 	}

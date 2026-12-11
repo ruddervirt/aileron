@@ -106,6 +106,10 @@ type VirtualMachineBuildReconciler struct {
 	RESTConfig  *rest.Config
 	BuildLimits *build.BuildLimits
 
+	// VMScheduling sets build VMs' pod requests (build overcommit ratios) and
+	// priority class. The zero value reserves the declared resources.
+	VMScheduling clone.VMScheduling
+
 	// Recorder emits Kubernetes Events for actions an operator needs to be
 	// able to attribute after the fact — currently only the unclonable-build
 	// retention cleanup in deleteIfUnclonableTooLong, so it's distinguishable
@@ -394,7 +398,7 @@ func (r *VirtualMachineBuildReconciler) Reconcile(ctx context.Context, req ctrl.
 	sm := build.NewStateMachine(map[v1alpha1.BuildPhase]build.PhaseHandler{
 		v1alpha1.BuildPhasePending:              &pendingHandler{client: r.Client},
 		v1alpha1.BuildPhaseNetworking:           &build.NetworkSetup{Client: r.Client, RESTConfig: r.RESTConfig},
-		v1alpha1.BuildPhaseBuilding:             &buildingHandler{client: r.Client, restConfig: r.RESTConfig, sshKeyPair: sshKeyPair},
+		v1alpha1.BuildPhaseBuilding:             &buildingHandler{client: r.Client, restConfig: r.RESTConfig, sshKeyPair: sshKeyPair, scheduling: r.VMScheduling},
 		v1alpha1.BuildPhaseCapturingDisks:       &capturingHandler{client: r.Client},
 		v1alpha1.BuildPhaseTemplateProvisioning: &build.TemplateProvisioner{Client: r.Client},
 	})
@@ -1448,6 +1452,7 @@ type buildingHandler struct {
 	client     client.Client
 	restConfig *rest.Config
 	sshKeyPair *build.SSHKeyPair
+	scheduling clone.VMScheduling
 }
 
 //nolint:gocyclo // per-VM state machine with many phase transitions
@@ -1520,7 +1525,7 @@ func (h *buildingHandler) Handle(ctx context.Context, vmBuild *v1alpha1.VirtualM
 
 	sourceImporter := &build.SourceImporter{Client: h.client, OperatorNS: OperatorNamespace()}
 	isoImporter := &build.ISOImporter{Client: h.client, OperatorNS: OperatorNamespace()}
-	vmBooter := &build.VMBooter{Client: h.client, SSHPublicKey: h.sshKeyPair.PublicKeyAuthorized}
+	vmBooter := &build.VMBooter{Client: h.client, SSHPublicKey: h.sshKeyPair.PublicKeyAuthorized, Scheduling: h.scheduling}
 	vmShutdown := &build.VMShutdown{Client: h.client}
 
 	allDone := true

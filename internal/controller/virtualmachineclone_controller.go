@@ -96,6 +96,10 @@ type VirtualMachineCloneReconciler struct {
 	// PVCTimeouts bounds Pending clone PVCs. Zero fields use the defaults.
 	PVCTimeouts clone.PVCTimeouts
 
+	// VMScheduling sets clone VMs' pod requests (clone overcommit ratios) and
+	// priority class. The zero value reserves the declared resources.
+	VMScheduling clone.VMScheduling
+
 	// admitMu serializes the queue admission decision (count slots -> decide ->
 	// status write).
 	admitMu sync.Mutex
@@ -847,7 +851,7 @@ func (r *VirtualMachineCloneReconciler) handleVMProvisioning(ctx context.Context
 
 	// Create VMs.
 	source := vmClone.GetAnnotations()[v1alpha1.AnnotationOrigin]
-	if err := clone.EnsureVMs(ctx, r.Client, templateVMs, vmClone.Status.CloneID, cloneNS, source, vmClone.Status.VolumeStates, networkTopo, vmClone.Status.AgeAnchor, vmClone.Status.ExpiresAt); err != nil {
+	if err := clone.EnsureVMs(ctx, r.Client, templateVMs, vmClone.Status.CloneID, cloneNS, source, vmClone.Status.VolumeStates, networkTopo, vmClone.Status.AgeAnchor, vmClone.Status.ExpiresAt, r.VMScheduling); err != nil {
 		return ctrl.Result{}, fmt.Errorf("creating VMs: %w", err)
 	}
 
