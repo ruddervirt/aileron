@@ -30,8 +30,13 @@ var errNoRunnerProgress = fmt.Errorf("grader runner made no progress")
 // the console buffer as they arrive and scanned once; only the partial last
 // line stays behind. Matching the whole, growing buffer on every read made
 // large outputs quadratic (a 1 MB stdout pegged a core and missed the
-// deadline), and the console buffer drops old data past maxBufferSize.
+// deadline). The console buffer normally drops old data past
+// maxBufferSize; trimming is off while collecting, because a grader that
+// falls behind (a throttled pod) must not lose markers. The runner's
+// per-stream cap (streamCapBytes) bounds what can pile up.
 func collectRunnerOutput(console *wsConsole, window time.Duration, deadline time.Time) (string, bool, error) {
+	console.setKeepAll(true)
+	defer console.setKeepAll(false)
 	var collected strings.Builder
 	start := time.Now()
 	markers, lastProgress, lastLog := 0, start, start

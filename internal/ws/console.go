@@ -65,8 +65,12 @@ type wsConsole struct {
 	conn   *websocket.Conn
 	scroll *consoleScrollback
 
-	mu      sync.Mutex
-	buf     bytes.Buffer
+	mu  sync.Mutex
+	buf bytes.Buffer
+	// keepAll stops readLoop from trimming buf past maxBufferSize, so no
+	// output is lost while it is collected (see collectRunnerOutput). Guarded
+	// by mu.
+	keepAll bool
 	updates chan struct{}
 	done    chan struct{}
 
@@ -205,7 +209,7 @@ func (c *wsConsole) readLoop() {
 
 		c.mu.Lock()
 		c.buf.Write(filtered)
-		if c.buf.Len() > maxBufferSize {
+		if !c.keepAll && c.buf.Len() > maxBufferSize {
 			buffer := c.buf.Bytes()
 			c.buf.Reset()
 			c.buf.Write(buffer[len(buffer)-bufferTrimSize:])
@@ -214,6 +218,13 @@ func (c *wsConsole) readLoop() {
 
 		c.notifyUpdate()
 	}
+}
+
+// setKeepAll turns trimming of the matching buffer off (true) or back on.
+func (c *wsConsole) setKeepAll(keep bool) {
+	c.mu.Lock()
+	c.keepAll = keep
+	c.mu.Unlock()
 }
 
 func (c *wsConsole) notifyUpdate() {

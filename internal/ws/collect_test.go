@@ -69,3 +69,44 @@ func TestCollectRunnerOutput_SplitEndMarker(t *testing.T) {
 		t.Fatalf("stopped at a partial end marker: %v", err)
 	}
 }
+
+// With keepAll set, a backlog past maxBufferSize stays complete; without
+// it the buffer is trimmed. This is what collectRunnerOutput relies on when
+// it falls behind the console (the CI failure: a slow runner lost the
+// markers of whole commands).
+func TestConsole_KeepAllPreventsTrim(t *testing.T) {
+	payload := strings.Repeat("G:0:O:0:"+strings.Repeat("A", chunkHexLen)+"\r\n", maxBufferSize/40)
+	for _, keep := range []bool{true, false} {
+		const frag = 4096
+		steps := []scriptStep{{200 * time.Millisecond, ""}}
+		for i := 0; i < len(payload); i += frag {
+			steps = append(steps, scriptStep{0, payload[i:min(i+frag, len(payload))]})
+		}
+		steps = append(steps, scriptStep{0, "DONE"})
+		console := dialTestConsole(t, scriptedServer(t, steps))
+		console.setKeepAll(keep)
+
+		// Nothing drains the buffer: wait until the whole payload arrived.
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			console.mu.Lock()
+			done := strings.HasSuffix(console.buf.String(), "DONE")
+			n := console.buf.Len()
+			console.mu.Unlock()
+			if done {
+				if keep && n != len(payload)+len("DONE") {
+					t.Fatalf("keepAll: buffer holds %d bytes, want all %d", n, len(payload)+len("DONE"))
+				}
+				if !keep && n >= len(payload) {
+					t.Fatalf("without keepAll the buffer should be trimmed, holds %d bytes", n)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("payload did not arrive (keep=%v, %d bytes)", keep, n)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		console.Close()
+	}
+}
