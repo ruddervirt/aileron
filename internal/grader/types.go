@@ -2,7 +2,10 @@
 
 package grader
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // GradeMethod represents the method used to connect to a VM for grading.
 type GradeMethod int
@@ -35,4 +38,17 @@ func (m GradeMethod) String() string {
 	default:
 		return fmt.Sprintf("GradeMethod(%d)", int(m))
 	}
+}
+
+// ParseDeadline parses the GRADE_DEADLINE value the controller sets on the
+// grader Job (RFC 3339). An empty value means no deadline (the zero time).
+func ParseDeadline(s string) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid GRADE_DEADLINE %q: %w", s, err)
+	}
+	return t, nil
 }

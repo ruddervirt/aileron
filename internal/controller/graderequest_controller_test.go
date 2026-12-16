@@ -243,3 +243,61 @@ func TestBuildJobForVMUsesOperatorNamespace(t *testing.T) {
 		t.Fatalf("job namespace = %q, want %q", job.Namespace, OperatorNamespace())
 	}
 }
+
+func TestGradeJobDeadline(t *testing.T) {
+	cases := map[string]struct {
+		env  string
+		want time.Duration
+	}{
+		"default":             {"", 600 * time.Second},
+		"override":            {"900", 900 * time.Second},
+		"minimum is accepted": {"120", 120 * time.Second},
+		"below minimum":       {"60", 600 * time.Second},
+		"garbage":             {"ten minutes", 600 * time.Second},
+		"negative":            {"-5", 600 * time.Second},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("GRADE_JOB_DEADLINE_SECONDS", tc.env)
+			if got := gradeJobDeadline(); got != tc.want {
+				t.Fatalf("gradeJobDeadline() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The Job's activeDeadlineSeconds follows the configured value, and the
+// grader gets an absolute deadline gradeDeadlineMargin before it, so the
+// grader always stops (and reports why) before Kubernetes kills it.
+func TestBuildJobForVMDeadlines(t *testing.T) {
+	t.Setenv("GRADE_JOB_DEADLINE_SECONDS", "900")
+	scheme := runtime.NewScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("add v1alpha1 to scheme: %v", err)
+	}
+	r := &GradeRequestReconciler{Scheme: scheme}
+	gr := &v1alpha1.GradeRequest{ObjectMeta: metav1.ObjectMeta{Name: "grade-x", Namespace: OperatorNamespace()}}
+
+	before := time.Now()
+	job, err := r.buildJobForVM(gr, &v1alpha1.GradeVM{Name: "vm1", Commands: []string{"true"}}, "SERIAL_LINUX")
+	if err != nil {
+		t.Fatalf("buildJobForVM: %v", err)
+	}
+	if got := job.Spec.ActiveDeadlineSeconds; got == nil || *got != 900 {
+		t.Fatalf("activeDeadlineSeconds = %v, want 900", got)
+	}
+	var raw string
+	for _, e := range job.Spec.Template.Spec.Containers[0].Env {
+		if e.Name == "GRADE_DEADLINE" {
+			raw = e.Value
+		}
+	}
+	deadline, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		t.Fatalf("GRADE_DEADLINE %q is not RFC 3339: %v", raw, err)
+	}
+	want := before.Add(900*time.Second - gradeDeadlineMargin)
+	if d := deadline.Sub(want); d < -2*time.Second || d > 2*time.Second {
+		t.Fatalf("GRADE_DEADLINE = %v, want about %v", deadline, want)
+	}
+}

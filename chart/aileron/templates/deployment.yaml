@@ -85,6 +85,10 @@ spec:
             - name: GRADER_BOOT_WAIT_SECONDS
               value: {{ .Values.grading.bootWaitSeconds | quote }}
             {{- end }}
+            {{- if .Values.grading.jobDeadlineSeconds }}
+            - name: GRADE_JOB_DEADLINE_SECONDS
+              value: {{ .Values.grading.jobDeadlineSeconds | quote }}
+            {{- end }}
             {{- if not (kindIs "invalid" .Values.grading.maxConcurrent) }}
             # Grading concurrency cap. Emitted even when 0 so an explicit 0
             # (unlimited) reaches the operator instead of falling back to the

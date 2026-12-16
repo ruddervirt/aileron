@@ -3,8 +3,6 @@
 package ws
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -14,28 +12,22 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// RunCommandsWithRudderGrade executes commands using the Windows serial console grader
+// RunCommandsSerialWindows executes commands over the Windows SAC serial
+// console using the inline PowerShell runner (see inline.go); no guest
+// binary needed. It gives up on the result at deadline (see gradeDeadline).
 //
 //nolint:gocyclo // pre-existing complexity; serial console state machine
-func RunCommandsWithRudderGrade(wsConn *websocket.Conn, username, password, domain string, commands []string) ([]CommandResult, error) {
+func RunCommandsSerialWindows(wsConn *websocket.Conn, username, password, domain string, commands []string, deadline time.Time) ([]CommandResult, error) {
 	if username == "" {
 		username = "skills"
 	}
 	if password == "" {
 		password = "skills"
 	}
-	request := struct {
-		Commands []string `json:"commands"`
-	}{
-		Commands: commands,
-	}
-
-	requestJSON, err := json.Marshal(request)
+	command, err := buildWindowsDispatch(commands)
 	if err != nil {
-		return nil, fmt.Errorf("failed to marshal command request: %w", err)
+		return nil, err
 	}
-
-	base64Request := base64.StdEncoding.EncodeToString(requestJSON)
 
 	scroll := &consoleScrollback{}
 	console := newWSConsole(wsConn, scroll)
@@ -50,7 +42,6 @@ func RunCommandsWithRudderGrade(wsConn *websocket.Conn, username, password, doma
 	usernameRe := regexp.MustCompile(`Username`)
 	domainRe := regexp.MustCompile(`Domain`)
 	passwordRe := regexp.MustCompile(`Password`)
-	windowsPromptRe := regexp.MustCompile(`(?i)[A-Z]:\\Windows\\system32>\s*`)
 	authFailRe := regexp.MustCompile(`(?i)unable to authenticate`)
 
 	//nolint:unparam // first result is always nil so callers can `return failErr(err)` directly
@@ -237,122 +228,27 @@ func RunCommandsWithRudderGrade(wsConn *websocket.Conn, username, password, doma
 		return failErr(err)
 	}
 
-	command := fmt.Sprintf("C:\\Windows\\system32\\ruddergrade.exe --alphanumeric %s", base64Request)
-	slog.Info("dispatching ruddergrade command", "encodedLen", len(base64Request))
+	slog.Info("dispatching windows grader command", "dispatchLen", len(command), "commands", len(commands))
 	if err := console.sendSlow(command); err != nil {
-		return failf("failed to send ruddergrade command: %v", err)
+		return failf("failed to send grader command: %v", err)
 	}
 	if err := console.sendSlow("\r"); err != nil {
-		return failf("failed to execute ruddergrade command: %v", err)
+		return failf("failed to execute grader command: %v", err)
 	}
 
-	// Collect output
-	var (
-		outputBuilder       strings.Builder
-		segments            int
-		sawChunkPayload     bool
-		outputWaitWindow    = 4 * time.Minute
-		maxPromptSegments   = 20
-		promptCheckInterval = 10 * time.Second
-		extensionOnProgress = 30 * time.Second
-		lastChunkCount      = 0
-		lastActivityLen     = 0
-		maxExtensions       = 20
-		extensionsUsed      = 0
-	)
-	deadline := time.Now().Add(outputWaitWindow)
-
-	// extendOn applies a deadline extension when EITHER a new OUT chunk
-	// appeared OR the console buffer is still growing. The latter handles
-	// ruddergrade.exe cold-loading the AD module repeatedly (one cold load
-	// per command), where 4 minutes of "no chunks yet" doesn't mean the
-	// session is hung — bytes are still arriving. We cap total extensions
-	// so a genuinely hung session still fails in bounded time.
-	extendOn := func(fullStripped string, bufLen int) bool {
-		if extensionsUsed >= maxExtensions {
-			return false
-		}
-		currentChunkCount := len(outChunkRe.FindAllString(fullStripped, -1))
-		chunkProgress := currentChunkCount > lastChunkCount
-		byteProgress := bufLen > lastActivityLen
-		if !chunkProgress && !byteProgress {
-			return false
-		}
-		lastChunkCount = currentChunkCount
-		lastActivityLen = bufLen
-		// Only ever move the deadline forward. The first expectRegex timeout
-		// always sees byte progress (the command echo arriving after dispatch),
-		// and re-arming the deadline to now+30s here would truncate the
-		// 4-minute initial window to ~40s — failing any grade whose
-		// ruddergrade run is silent for longer than that (e.g. SMB hashing).
-		if nd := time.Now().Add(extensionOnProgress); nd.After(deadline) {
-			deadline = nd
-			extensionsUsed++
-		}
-		return true
+	output, sawEndMarker, err := collectWindowsOutput(console, windowsResultWindow, gradeDeadline(deadline))
+	if err != nil {
+		return failErr(err)
 	}
-
-	for segments < maxPromptSegments {
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			console.mu.Lock()
-			bufSnapshot := console.buf.String()
-			console.mu.Unlock()
-			fullOutput := stripANSI(outputBuilder.String() + bufSnapshot)
-			if extendOn(fullOutput, outputBuilder.Len()+len(bufSnapshot)) {
-				continue
-			}
-			break
-		}
-
-		checkTimeout := minDuration(remaining, promptCheckInterval)
-		segment, _, err := console.expectRegex(windowsPromptRe, checkTimeout)
-		if err != nil {
-			if isTimeoutError(err) {
-				console.mu.Lock()
-				bufSnapshot := console.buf.String()
-				console.mu.Unlock()
-				fullOutput := stripANSI(outputBuilder.String() + bufSnapshot)
-				extendOn(fullOutput, outputBuilder.Len()+len(bufSnapshot))
-				continue
-			}
-			return failErr(err)
-		}
-		outputBuilder.WriteString(segment)
-
-		// Only count a segment if its stripped form contains real content
-		// between prompts; pure screen redraws (e.g. PowerShell module loader
-		// progress bar) repaint the prompt without emitting new output.
-		strippedSegment := stripANSI(segment)
-		nonPromptContent := strings.TrimSpace(windowsPromptRe.ReplaceAllString(strippedSegment, ""))
-		if nonPromptContent != "" {
-			segments++
-		}
-
-		if outChunkRe.MatchString(strippedSegment) {
-			sawChunkPayload = true
-			break
-		}
-	}
-
-	console.mu.Lock()
-	remainingBuf := console.buf.String()
-	console.buf.Reset()
-	console.mu.Unlock()
-	if remainingBuf != "" {
-		outputBuilder.WriteString(remainingBuf)
-	}
-
-	output := outputBuilder.String()
 
 	strippedOutput := stripANSI(output)
-	if !sawChunkPayload && !outChunkRe.MatchString(strippedOutput) {
-		return failf("ruddergrade output did not include chunk payload before timeout")
+	if !sawEndMarker && !gEndRe.MatchString(strippedOutput) {
+		return failf("grader output did not include the end marker before timeout")
 	}
 
-	jsonResponse, err := decodeChunkedOutput(strippedOutput)
+	results, err := decodeInlineResults(strippedOutput, len(commands))
 	if err != nil {
-		return failf("failed to decode ruddergrade output: %v", err)
+		return failf("failed to decode grader output: %v", err)
 	}
 
 	// Cleanup: exit channel and return to SAC
@@ -366,24 +262,78 @@ func RunCommandsWithRudderGrade(wsConn *websocket.Conn, username, password, doma
 		_ = console.send("\x1b\t0")
 	}
 
-	if len(jsonResponse) == 0 {
-		return failf("no output captured from ruddergrade")
+	return results, nil
+}
+
+// windowsResultWindow is how long the Windows runner may go without
+// finishing a command (a new marker) before the grade fails. It is long
+// because one command can be silent for minutes, e.g. a cold load of the
+// ActiveDirectory module or SMB hashing.
+const windowsResultWindow = 4 * time.Minute
+
+// windowsPromptRe matches the cmd.exe prompt of a SAC Cmd channel.
+var windowsPromptRe = regexp.MustCompile(`(?i)[A-Z]:\\Windows\\system32>\s*`)
+
+// collectWindowsOutput collects console output after the dispatch until the
+// runner's end marker arrives. It gives up once window passes without a
+// newly finished command, or at deadline. Only runner markers count as
+// progress: console repaints (e.g. PowerShell progress bars) keep bytes
+// arriving without any command finishing. It returns everything collected,
+// including what is still buffered, and whether the end marker was seen.
+func collectWindowsOutput(console *wsConsole, window time.Duration, deadline time.Time) (string, bool, error) {
+	const (
+		maxPromptSegments   = 20
+		promptCheckInterval = 10 * time.Second
+	)
+	var outputBuilder strings.Builder
+	segments, lastMarkers, lastProgress := 0, 0, time.Now()
+	sawEndMarker := false
+
+	for segments < maxPromptSegments {
+		console.mu.Lock()
+		pending := console.buf.String()
+		console.mu.Unlock()
+		if n := len(gAnyRe.FindAllString(stripANSI(outputBuilder.String()+pending), -1)); n > lastMarkers {
+			lastMarkers, lastProgress = n, time.Now()
+		}
+		limit := lastProgress.Add(window)
+		if deadline.Before(limit) {
+			limit = deadline
+		}
+		remaining := time.Until(limit)
+		if remaining <= 0 {
+			break
+		}
+
+		segment, _, err := console.expectRegex(windowsPromptRe, minDuration(remaining, promptCheckInterval))
+		if err != nil {
+			if isTimeoutError(err) {
+				continue
+			}
+			return "", false, err
+		}
+		outputBuilder.WriteString(segment)
+
+		// Only count a segment if its stripped form contains real content
+		// between prompts; pure screen redraws (e.g. PowerShell module loader
+		// progress bar) repaint the prompt without emitting new output.
+		strippedSegment := stripANSI(segment)
+		nonPromptContent := strings.TrimSpace(windowsPromptRe.ReplaceAllString(strippedSegment, ""))
+		if nonPromptContent != "" {
+			segments++
+		}
+
+		if gEndRe.MatchString(strippedSegment) {
+			sawEndMarker = true
+			break
+		}
 	}
 
-	var response struct {
-		Results []CommandResult `json:"results"`
-		Error   string          `json:"error,omitempty"`
-	}
-
-	if err := json.Unmarshal(jsonResponse, &response); err != nil {
-		return failf("failed to parse response JSON: %v", err)
-	}
-
-	if response.Error != "" {
-		return failf("executor reported error: %s", response.Error)
-	}
-
-	return response.Results, nil
+	console.mu.Lock()
+	outputBuilder.WriteString(console.buf.String())
+	console.buf.Reset()
+	console.mu.Unlock()
+	return outputBuilder.String(), sawEndMarker, nil
 }
 
 // captureCommandChannel waits for SAC to report the Cmd channel created by a

@@ -175,8 +175,6 @@ spec:
       inline: |
         #!/bin/bash
         sed -i 's/\[!UNAVAIL=return\]//g' /etc/nsswitch.conf
-    - name: ruddergrade
-      url: "https://github.com/ruddervirt/ruddergrade/releases/download/v1.0.0/ruddergrade"
   httpDirectory:
     files:
       - name: preseed.cfg
@@ -233,12 +231,6 @@ spec:
           file:
             fileRef: nsswitch.sh
             destination: /tmp/nsswitch.sh
-        # Upload ruddergrade binary
-        - name: upload-ruddergrade
-          type: file
-          file:
-            fileRef: ruddergrade
-            destination: /tmp/ruddergrade
         # Configure systemd-networkd, serial console, and nsswitch
         - name: configure-system
           type: shell
@@ -247,8 +239,6 @@ spec:
             inline:
               - mv /etc/network/interfaces /etc/network/interfaces.save
               - mv /tmp/dhcp.network /etc/systemd/network/dhcp.network
-              - mv /tmp/ruddergrade /bin/ruddergrade
-              - chmod +x /bin/ruddergrade
               - systemctl enable --now systemd-networkd
               - bash /tmp/getty.sh
               - bash /tmp/nsswitch.sh

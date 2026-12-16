@@ -271,9 +271,6 @@ spec:
         O/RQtP3T8Qx51B4sGlWsD2nTMw==
         -----END CERTIFICATE-----
 
-    - name: ruddergrade.exe
-      url: "https://github.com/ruddervirt/ruddergrade/releases/download/v1.0.0/ruddergrade.exe"
-
     - name: rudder-multitool.exe
       url: "https://github.com/ruddervirt/rudder-multitool/releases/download/v0.0.1/rudder-multitool.exe"
 
@@ -426,12 +423,6 @@ spec:
           type: reboot
 
         # Phase 4: Deploy executables
-        - name: upload-ruddergrade
-          type: file
-          file:
-            fileRef: ruddergrade.exe
-            destination: "C:\\Windows\\system32\\ruddergrade.exe"
-
         - name: upload-rudder-multitool
           type: file
           file:

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
 
 	gwebsocket "github.com/gorilla/websocket"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -18,7 +19,9 @@ import (
 
 var gradeVMLocks sync.Map
 
-func Grade(method GradeMethod, namespace, vmName, username, password, domain string, commands []string) ([]ws.CommandResult, error) {
+// Grade runs commands on the VM over its serial console. The runner gives
+// up on the result at deadline; the zero time means the ws default budget.
+func Grade(method GradeMethod, namespace, vmName, username, password, domain string, commands []string, deadline time.Time) ([]ws.CommandResult, error) {
 	lockKey := namespace + "/" + vmName
 	mu, _ := gradeVMLocks.LoadOrStore(lockKey, &sync.Mutex{})
 	mu.(*sync.Mutex).Lock()
@@ -40,15 +43,15 @@ func Grade(method GradeMethod, namespace, vmName, username, password, domain str
 
 	switch method {
 	case GradeMethodSerialWindows:
-		return gradeSerial(restClient, config, namespace, vmName, username, password, domain, commands, ws.RunCommandsWithRudderGrade)
+		return gradeSerial(restClient, config, namespace, vmName, username, password, domain, commands, deadline, ws.RunCommandsSerialWindows)
 	case GradeMethodSerialLinux:
-		return gradeSerial(restClient, config, namespace, vmName, username, password, domain, commands, ws.RunCommandsWithRudderGradeLinux)
+		return gradeSerial(restClient, config, namespace, vmName, username, password, domain, commands, deadline, ws.RunCommandsSerialLinux)
 	default:
 		return nil, fmt.Errorf("unsupported grade method %s", method)
 	}
 }
 
-func gradeSerial(restClient *rest.RESTClient, config *rest.Config, namespace, vmName, username, password, domain string, commands []string, runner func(*gwebsocket.Conn, string, string, string, []string) ([]ws.CommandResult, error)) ([]ws.CommandResult, error) {
+func gradeSerial(restClient *rest.RESTClient, config *rest.Config, namespace, vmName, username, password, domain string, commands []string, deadline time.Time, runner func(*gwebsocket.Conn, string, string, string, []string, time.Time) ([]ws.CommandResult, error)) ([]ws.CommandResult, error) {
 	uri := fmt.Sprintf("/apis/subresources.kubevirt.io/v1/namespaces/%s/virtualmachineinstances/%s/console", namespace, vmName)
 
 	req := restClient.Get().RequestURI(uri).URL()
@@ -68,7 +71,7 @@ func gradeSerial(restClient *rest.RESTClient, config *rest.Config, namespace, vm
 		return nil, fmt.Errorf("failed to negotiate websocket connection: %w", err)
 	}
 
-	results, err := runner(wsConn, username, password, domain, commands)
+	results, err := runner(wsConn, username, password, domain, commands, deadline)
 	if err != nil {
 		return nil, fmt.Errorf("failed to run commands: %w", err)
 	}

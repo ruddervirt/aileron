@@ -132,6 +132,12 @@ grading:
   # instead of booting every VM at once. Requests beyond the limit queue in
   # FIFO order. 0 = unlimited (boot every VM immediately).
   maxConcurrent: 10
+  # Hard limit in seconds for one VM's grader Job (activeDeadlineSeconds). The
+  # grader itself stops 30s earlier so it can report its own error. Within this
+  # limit a grade keeps running while its commands finish; it fails sooner if
+  # no command finishes for 90s (Linux) or 4m (Windows). Minimum 120. Empty =
+  # the built-in default (600).
+  jobDeadlineSeconds: 600
 
 # Clones: limits for restoring template snapshots into clone PVCs.
 clone:

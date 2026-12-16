@@ -287,7 +287,7 @@ func minDuration(a, b time.Duration) time.Duration {
 // looks like one contiguous run of characters (e.g. a chunk payload
 // character immediately followed by a prompt's leading character),
 // corrupting anything that regex-matches alphanumeric runs out of this
-// output (decodeChunkedOutput's outChunkRe in particular). The inserted
+// output (the grader's gChunkRe in particular). The inserted
 // space is collapsed along with everything else by whitespaceRegex below.
 func cleanControlChars(input string) string {
 	cleaned := ansiOSCRegex.ReplaceAllString(input, " ")

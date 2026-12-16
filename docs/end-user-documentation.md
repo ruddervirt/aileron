@@ -656,6 +656,22 @@ spec:
 
 **Concurrency Queue** — grading is capped cluster-wide (`grading.maxConcurrent` Helm value, default 10; a slot covers booting-for-grade and the running grade job). Each VM in `spec.vms[]` gets its own grader Job and competes for a slot — VMs in the same `GradeRequest` aren't batched to start together. `status.activeSlots`/`maxSlots`/`queuedCount` and per-VM `status.vmStatuses[].queuePosition` (1-based, cleared once admitted) show queue state without recomputation.
 
+### Guest Requirements & Limits
+
+The grader installs nothing in the guest. It sends a small script over the serial console, and that script runs each command and reports its result.
+
+**Linux.** The guest needs `/bin/sh` and the tools `base64`, `od`, `tr`, `fold`, `mktemp` and `wc`. Both coreutils and busybox supply these tools, so busybox-only images such as Alpine work. If the guest has `/bin/bash`, each command runs in it. If it does not, each command runs in `/bin/sh`. Commands get the login user's `PATH`, an empty stdin, and the login user's working directory. Linux sets no size limit on commands.
+
+**Windows.** The guest needs Windows PowerShell 5.1 at `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`. Each command runs in a child `powershell.exe -NoProfile -NonInteractive -Command`. All the commands of one VM together must stay under about 5 KB, because cmd.exe accepts at most 8191 characters on one line. A larger grade fails at once with a clear error.
+
+**Time limits.** A grade keeps running while its commands finish. If no command finishes for 90 seconds (Linux) or 4 minutes (Windows), the grade fails. Every grade also has a hard limit, the `grading.jobDeadlineSeconds` Helm value (default 600, minimum 120). The grader stops 30 seconds before that limit and reports its own error with the console output. If the grader itself hangs, Kubernetes ends the grader Job at the limit.
+
+**Output.** `stdout` and `stderr` lose trailing spaces, tabs and line breaks. This matches the earlier in-guest `ruddergrade` binary.
+
+**Shell history.** On Linux, the grader turns history off for the session (`unset HISTFILE`, `set +o history`). It never types command text at the prompt: the script travels as base64 input to a reader program. Shells that record every typed line, such as busybox ash, therefore record only two fixed lines with no grading content. On Windows, cmd.exe keeps no history on disk.
+
+**Tamper resistance.** The grader runs inside the login session of the account in `user`. It uses absolute paths and a fixed `PATH`, and it clears `BASH_ENV` and `ENV`. These stop aliases, shell functions, `PATH` entries and doskey macros from changing results. But a student who can edit that account's shell startup files can still replace the whole session and forge results. If results must be tamper-proof, grade as an account that students cannot change.
+
 ### Example: Windows, Domain-Joined
 
 ```yaml

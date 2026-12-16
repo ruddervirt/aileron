@@ -2,7 +2,10 @@
 
 package grader
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestParseGradeMethod(t *testing.T) {
 	tests := []struct {
@@ -53,5 +56,18 @@ func TestGradeMethod_String(t *testing.T) {
 				t.Errorf("String() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseDeadline(t *testing.T) {
+	if d, err := ParseDeadline(""); err != nil || !d.IsZero() {
+		t.Fatalf("empty: got %v, %v; want zero time", d, err)
+	}
+	d, err := ParseDeadline("2026-12-15T10:00:00Z")
+	if err != nil || !d.Equal(time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)) {
+		t.Fatalf("valid: got %v, %v", d, err)
+	}
+	if _, err := ParseDeadline("in ten minutes"); err == nil {
+		t.Fatal("garbage: want an error")
 	}
 }

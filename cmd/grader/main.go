@@ -50,7 +50,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	results, err := grader.Grade(method, namespace, vmName, user, password, domain, commands)
+	deadline, err := grader.ParseDeadline(os.Getenv("GRADE_DEADLINE"))
+	if err != nil {
+		writeOutput(graderOutput{Error: err.Error()})
+		os.Exit(1)
+	}
+
+	results, err := grader.Grade(method, namespace, vmName, user, password, domain, commands, deadline)
 	if err != nil {
 		writeOutput(graderOutput{Error: fmt.Sprintf("grading failed: %v", err)})
 		os.Exit(1)

@@ -53,8 +53,10 @@ func init() {
 const (
 	gradeDefaultResyncPeriod  = 3 * time.Second
 	gradeRequeueBackoff       = 1 * time.Second
-	gradeJobActiveDeadline    = int64(300) // 5 minutes
-	gradeJobBackoffLimit      = int32(0)   // no retries
+	gradeJobDeadlineDefault   = 600 * time.Second // grader Job activeDeadlineSeconds
+	gradeJobDeadlineMin       = 120 * time.Second // below this the grader has no room to work
+	gradeDeadlineMargin       = 30 * time.Second  // grader stops this long before the Job is killed
+	gradeJobBackoffLimit      = int32(0)          // no retries
 	gradeCompletedRetention   = 5 * time.Minute
 	gradeBootWaitDefault      = 90 * time.Second // guest-boot grace after auto power-on
 	gradeBootTimeout          = 5 * time.Minute  // auto-started VM must reach Running within this
@@ -102,6 +104,20 @@ func gradeBootWaitDuration() time.Duration {
 		}
 	}
 	return gradeBootWaitDefault
+}
+
+// gradeJobDeadline is the grader Job's activeDeadlineSeconds. It is a
+// backstop: the grader itself stops gradeDeadlineMargin earlier (see
+// GRADE_DEADLINE in buildJobForVM) so it can report its own error.
+// Overridable via GRADE_JOB_DEADLINE_SECONDS; values below
+// gradeJobDeadlineMin or unparsable values fall back to the default.
+func gradeJobDeadline() time.Duration {
+	if v := os.Getenv("GRADE_JOB_DEADLINE_SECONDS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && time.Duration(n)*time.Second >= gradeJobDeadlineMin {
+			return time.Duration(n) * time.Second
+		}
+	}
+	return gradeJobDeadlineDefault
 }
 
 // gradeMaxConcurrent is the maximum number of grading concurrency slots allowed
@@ -904,7 +920,11 @@ func (r *GradeRequestReconciler) powerOffIfAutoStarted(ctx context.Context, gr *
 func (r *GradeRequestReconciler) buildJobForVM(gr *v1alpha1.GradeRequest, vm *v1alpha1.GradeVM, method string) (*batchv1.Job, error) {
 	commandsJSON, _ := json.Marshal(vm.Commands)
 
-	activeDeadline := gradeJobActiveDeadline
+	jobDeadline := gradeJobDeadline()
+	activeDeadline := int64(jobDeadline / time.Second)
+	// The Job's clock starts when it is created, so the grader's absolute
+	// deadline already accounts for scheduling and image pull time.
+	graderDeadline := time.Now().Add(jobDeadline - gradeDeadlineMargin).UTC().Format(time.RFC3339)
 	backoffLimit := gradeJobBackoffLimit
 	ttl := int32(3600)
 
@@ -961,6 +981,7 @@ func (r *GradeRequestReconciler) buildJobForVM(gr *v1alpha1.GradeRequest, vm *v1
 								{Name: "GRADE_PASSWORD", Value: vm.Password},
 								{Name: "GRADE_DOMAIN", Value: vm.Domain},
 								{Name: "GRADE_METHOD", Value: method},
+								{Name: "GRADE_DEADLINE", Value: graderDeadline},
 							},
 						},
 					},

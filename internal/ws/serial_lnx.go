@@ -3,12 +3,9 @@
 package ws
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -17,6 +14,11 @@ import (
 const (
 	linuxInitialWakeDelay     = 1 * time.Second
 	linuxPostCommandWakeDelay = 5 * time.Second
+
+	// linuxResultWindow is how long the runner may go without finishing a
+	// command. Each finished command (a new marker) restarts it, up to the
+	// grade's deadline (see gradeDeadline).
+	linuxResultWindow = 90 * time.Second
 )
 
 var linuxPromptRe = regexp.MustCompile(`(?s)(?:^|[\r\n])[^\r\n]*[#$](?:\x1b\[[0-9;]*[A-Za-z]|[ \t])*(?:\r?\n)?\z`)
@@ -24,21 +26,10 @@ var linuxLoginRe = regexp.MustCompile(`(?i)login\s*:\s*$`)
 var linuxPasswordRe = regexp.MustCompile(`(?i)password\s*:\s*$`)
 var linuxPromptOrLoginRe = regexp.MustCompile(linuxPromptRe.String() + `|` + linuxLoginRe.String())
 
-// RunCommandsWithRudderGradeLinux executes commands using the Linux serial console grader
-func RunCommandsWithRudderGradeLinux(wsConn *websocket.Conn, username, password, _ string, commands []string) ([]CommandResult, error) {
-	request := struct {
-		Commands []string `json:"commands"`
-	}{
-		Commands: commands,
-	}
-
-	requestJSON, err := json.Marshal(request)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal command request: %w", err)
-	}
-
-	base64Request := base64.StdEncoding.EncodeToString(requestJSON)
-
+// RunCommandsSerialLinux executes commands over the Linux serial console
+// using the inline runner (see inline.go); no guest binary needed. It gives
+// up on the result at deadline (see gradeDeadline).
+func RunCommandsSerialLinux(wsConn *websocket.Conn, username, password, _ string, commands []string, deadline time.Time) ([]CommandResult, error) {
 	scroll := &consoleScrollback{}
 	console := newWSConsole(wsConn, scroll)
 	defer console.Close()
@@ -62,47 +53,39 @@ func RunCommandsWithRudderGradeLinux(wsConn *websocket.Conn, username, password,
 		return failErr(err)
 	}
 
-	command := fmt.Sprintf("/bin/ruddergrade --alphanumeric %s", base64Request)
-	slog.Info("dispatching linux ruddergrade command", "encodedLen", len(base64Request), "commands", len(commands))
-
-	if err := console.send(command + "\n"); err != nil {
-		return failf("failed to send ruddergrade command: %v", err)
+	// Switch history off first, then start the loader. Both lines are
+	// constant: the grading commands only travel in the payload, which the
+	// loader reads from the tty, so no shell ever records them.
+	if err := console.send(linuxHistoryOff + "\n"); err != nil {
+		return failf("failed to send history preamble: %v", err)
+	}
+	if _, _, err := waitForLinuxPrompt(console, 15*time.Second, linuxPostCommandWakeDelay); err != nil {
+		return failf("no shell prompt after history preamble: %w", err)
+	}
+	if err := console.send(linuxLoader + "\n"); err != nil {
+		return failf("failed to send grader loader: %v", err)
+	}
+	if _, _, err := console.expectRegex(gReadyRe, 15*time.Second); err != nil {
+		return failf("grader loader did not start: %w", err)
 	}
 
-	outputWithPrompt, promptMatches, err := waitForLinuxPrompt(console, 90*time.Second, linuxPostCommandWakeDelay)
+	payload := buildLinuxPayload(commands)
+	slog.Info("sending linux grader payload", "payloadLen", len(payload), "commands", len(commands))
+	if err := console.send(payload); err != nil {
+		return failf("failed to send grader payload: %v", err)
+	}
+
+	outputWithPrompt, err := waitForLinuxResult(console, linuxResultWindow, gradeDeadline(deadline))
 	if err != nil {
 		return failErr(err)
 	}
 
-	commandBody := strings.TrimSuffix(outputWithPrompt, promptMatches[0])
-	commandBody = strings.TrimLeft(commandBody, "\r\n ")
-	commandBody = strings.TrimPrefix(commandBody, command)
-	commandBody = strings.TrimLeft(commandBody, "\r\n ")
-	commandBody = cleanControlChars(commandBody)
-
-	jsonResponse, err := decodeChunkedOutput(commandBody)
+	results, err := decodeInlineResults(cleanControlChars(outputWithPrompt), len(commands))
 	if err != nil {
-		return failf("failed to decode ruddergrade output: %v", err)
+		return failf("failed to decode grader output: %v", err)
 	}
 
-	if len(jsonResponse) == 0 {
-		return failf("no output captured from ruddergrade")
-	}
-
-	var response struct {
-		Results []CommandResult `json:"results"`
-		Error   string          `json:"error,omitempty"`
-	}
-
-	if err := json.Unmarshal(jsonResponse, &response); err != nil {
-		return failf("failed to parse response JSON: %v", err)
-	}
-
-	if response.Error != "" {
-		return failf("executor reported error: %s", response.Error)
-	}
-
-	return response.Results, nil
+	return results, nil
 }
 
 // waitForLinuxShell gets the console to a shell prompt, logging in first if
@@ -146,6 +129,33 @@ func waitForLinuxShell(console *wsConsole, username, password string) error {
 	}
 
 	return nil
+}
+
+// waitForLinuxResult waits for the shell prompt that follows the runner's
+// output. It gives up after window without a newly finished command, or
+// at deadline. Only runner markers count as progress: wake newlines are
+// echoed by the tty and would otherwise always look like it.
+func waitForLinuxResult(console *wsConsole, window time.Duration, deadline time.Time) (string, error) {
+	start := time.Now()
+	lastMarkers := 0
+	for {
+		budget := min(window, time.Until(deadline))
+		if budget <= 0 {
+			return "", fmt.Errorf("grade deadline passed before the linux runner finished")
+		}
+		out, _, err := waitForLinuxPrompt(console, budget, linuxPostCommandWakeDelay)
+		if err == nil || !isTimeoutError(err) || !time.Now().Before(deadline) {
+			return out, err
+		}
+		console.mu.Lock()
+		markers := len(gAnyRe.FindAllString(console.buf.String(), -1))
+		console.mu.Unlock()
+		if markers <= lastMarkers {
+			return "", err
+		}
+		slog.Info("linux grader still running, extending wait", "markers", markers, "elapsed", time.Since(start).Round(time.Second))
+		lastMarkers = markers
+	}
 }
 
 func waitForLinuxPrompt(console *wsConsole, totalTimeout, wakeDelay time.Duration) (string, []string, error) {
