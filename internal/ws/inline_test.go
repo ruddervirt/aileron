@@ -17,9 +17,10 @@ import (
 
 // Shell names and a stderr text shared by the runner tests.
 const (
-	shBash  = "bash"
-	shDash  = "dash"
-	errText = "err"
+	shBash    = "bash"
+	shDash    = "dash"
+	shBusybox = "busybox"
+	errText   = "err"
 )
 
 // encodeMarkers builds runner output for the given results, the way the
@@ -258,7 +259,7 @@ func linuxRunnerScript(t *testing.T, commands []string) string {
 // and busybox ash, the /bin/sh of the common guest distributions.
 func TestLinuxRunner_Shells(t *testing.T) {
 	script := linuxRunnerScript(t, linuxCaseCommands())
-	for _, sh := range [][]string{{shBash}, {shDash}, {"busybox", "sh"}} {
+	for _, sh := range [][]string{{shBash}, {shDash}, {shBusybox, "sh"}} {
 		t.Run(strings.Join(sh, " "), func(t *testing.T) {
 			if _, err := exec.LookPath(sh[0]); err != nil {
 				t.Skipf("%s not available", sh[0])
@@ -515,5 +516,120 @@ func TestWindowsRunner_ChildStartFailure(t *testing.T) {
 		if g.ExitCode != -1 || g.Stderr == "" {
 			t.Errorf("command %d: want exit -1 with an error, got %+v", i, g)
 		}
+	}
+}
+
+// capCase is a command whose stdout (200,000 bytes) is over streamCapBytes
+// next to one that stays under it, for the runner cap tests.
+const capFullLen = 200000
+
+func checkCapped(t *testing.T, got CommandResult, fill string) {
+	t.Helper()
+	wantPrefix := strings.Repeat(fill, streamCapBytes)
+	note := strings.TrimPrefix(got.Stdout, wantPrefix)
+	if note == got.Stdout {
+		t.Fatalf("capped stdout does not start with %d bytes of %q (len %d)", streamCapBytes, fill, len(got.Stdout))
+	}
+	// The full size counts the trailing newline some shells add.
+	if !strings.HasPrefix(note, fmt.Sprintf("\n[output truncated: showing first %d of %d", streamCapBytes, capFullLen)) {
+		t.Fatalf("capped stdout ends with %q, want the truncation note", note)
+	}
+}
+
+// A stream over streamCapBytes keeps its first streamCapBytes and gets the
+// truncation note; one at or under the cap is returned unchanged.
+func TestDecodeInlineResults_CapsLongStreams(t *testing.T) {
+	sent := strings.Repeat("a", streamCapBytes)
+	// The runner sends only the first streamCapBytes but reports the full size.
+	out := strings.Replace(encodeMarkers([]CommandResult{{Stdout: sent, Stderr: "e"}}),
+		fmt.Sprintf("G:0:X:0:%d:1", streamCapBytes), fmt.Sprintf("G:0:X:0:%d:1", capFullLen), 1)
+	got, err := decodeInlineResults(out, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := sent + fmt.Sprintf(truncationNote, streamCapBytes, capFullLen)
+	if got[0].Stdout != want || got[0].Stderr != "e" {
+		t.Fatalf("got stdout len %d (tail %q), stderr %q", len(got[0].Stdout), got[0].Stdout[len(got[0].Stdout)-60:], got[0].Stderr)
+	}
+
+	// Exactly at the cap: no note.
+	exact := encodeMarkers([]CommandResult{{Stdout: sent}})
+	got, err = decodeInlineResults(exact, 1)
+	if err != nil || got[0].Stdout != sent {
+		t.Fatalf("stream at the cap must be returned unchanged, err=%v", err)
+	}
+
+	// A cut through a multi-byte character drops the fragment.
+	split := strings.Repeat("a", streamCapBytes-1) + "\xc3"
+	out = strings.Replace(encodeMarkers([]CommandResult{{Stdout: split}}),
+		fmt.Sprintf("G:0:X:0:%d:0", streamCapBytes), fmt.Sprintf("G:0:X:0:%d:0", streamCapBytes+1), 1)
+	got, err = decodeInlineResults(out, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Repeat("a", streamCapBytes-1) + fmt.Sprintf(truncationNote, streamCapBytes, streamCapBytes+1); got[0].Stdout != want {
+		t.Fatalf("split character not dropped: tail %q", got[0].Stdout[streamCapBytes-10:])
+	}
+
+	// Fewer bytes than min(full, cap) is still damage, not a cap.
+	short := strings.Replace(encodeMarkers([]CommandResult{{Stdout: "abc"}}), "G:0:X:0:3:0", fmt.Sprintf("G:0:X:0:%d:0", capFullLen), 1)
+	if _, err := decodeInlineResults(short, 1); err == nil {
+		t.Fatal("a stream shorter than the cap with a larger full size must be rejected")
+	}
+}
+
+// Every shell's runner sends at most streamCapBytes per stream and reports
+// the full size, on stdout and stderr alike.
+func TestLinuxRunner_CapsOutput(t *testing.T) {
+	cmds := []string{
+		fmt.Sprintf("head -c %d /dev/zero | tr '\\0' z", capFullLen),
+		"echo small",
+		fmt.Sprintf("head -c %d /dev/zero | tr '\\0' e >&2", capFullLen),
+	}
+	script := linuxRunnerScript(t, cmds)
+	for _, sh := range [][]string{{shBash}, {shDash}, {shBusybox, "sh"}} {
+		t.Run(strings.Join(sh, " "), func(t *testing.T) {
+			if _, err := exec.LookPath(sh[0]); err != nil {
+				t.Skipf("%s not available", sh[0])
+			}
+			out := runWithTimeout(t, exec.Command(sh[0], append(sh[1:], "-s")...), script, 30*time.Second)
+			got, err := decodeInlineResults(out, len(cmds))
+			if err != nil {
+				t.Fatalf("decode failed: %v", err)
+			}
+			checkCapped(t, got[0], "z")
+			if got[1].Stdout != "small" {
+				t.Errorf("uncapped command: %+v", got[1])
+			}
+			checkCapped(t, CommandResult{Stdout: got[2].Stderr}, "e")
+		})
+	}
+}
+
+func TestWindowsRunner_CapsOutput(t *testing.T) {
+	cmds := []string{fmt.Sprintf("[Console]::Out.Write('z' * %d)", capFullLen), "'small'"}
+	out := runWithTimeout(t, pwshCommand(t, buildWindowsScript(cmds, "'pwsh'")), "", 3*time.Minute)
+	got, err := decodeInlineResults(out, len(cmds))
+	if err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	checkCapped(t, got[0], "z")
+	if got[1].Stdout != "small" {
+		t.Errorf("uncapped command: %+v", got[1])
+	}
+}
+
+// Guards the Windows template, which only runs where pwsh is available,
+// against a hard-coded cap creeping back in.
+func TestRunners_UseStreamCap(t *testing.T) {
+	win, err := buildWindowsDispatch([]string{"x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("Min($y.Length,%d)", streamCapBytes); !strings.Contains(win, want) {
+		t.Fatalf("windows runner does not cap at streamCapBytes (%s)", want)
+	}
+	if want := fmt.Sprintf("bs=%d count=1", streamCapBytes); !strings.Contains(linuxRunnerScript(t, []string{"x"}), want) {
+		t.Fatalf("linux runner does not cap at streamCapBytes (%s)", want)
 	}
 }

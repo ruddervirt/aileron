@@ -22,6 +22,10 @@ import (
 //	G:<i>:X:<exitcode>:<outlen>:<errlen> command i finished
 //	G:END:<count>                       all commands finished
 //
+// outlen and errlen are the full stream sizes. The runner only sends the
+// first streamCapBytes of each stream; the decoder expects that many bytes
+// and marks a capped stream with a visible truncation note.
+//
 // Hex keeps the payload alphanumeric so console noise can't corrupt it.
 // Every chunk is exactly chunkHexLen hex chars except the last one of each
 // stream, so a damaged line is caught (and named) on its own; the byte
@@ -45,6 +49,13 @@ const (
 	// tests all derive from this constant.
 	chunkHexLen = 48
 
+	// streamCapBytes is the most of each stdout/stderr stream the runner
+	// sends back. It bounds the serial transfer time, the grader's memory,
+	// the pod log and the GradeRequest status (etcd rejects objects over
+	// ~1.5 MiB). Grading commands should print verdicts, not files; a
+	// capped stream ends with truncationNote.
+	streamCapBytes = 96 * 1024
+
 	// windowsMaxCommandLine is cmd.exe's maximum command-line length.
 	windowsMaxCommandLine = 8191
 
@@ -57,6 +68,10 @@ const (
 	// own tools, so entries the user put in front cannot intercept them.
 	linuxSafePath = "/usr/sbin:/usr/bin:/sbin:/bin"
 )
+
+// truncationNote is appended to a stream the runner capped at
+// streamCapBytes, with the bytes kept and the full size.
+const truncationNote = "\n[output truncated: showing first %d of %d bytes]"
 
 var (
 	gChunkRe = regexp.MustCompile(`G:(\d+):([OE]):(\d+):([0-9A-Fa-f]+)`)
@@ -92,18 +107,19 @@ const linuxLoader = ` command /bin/sh -c 'unset -f base64 2>/dev/null; printf "G
 
 // linuxRunner is the POSIX sh script (bash, dash and busybox ash all run
 // it) that runs each base64-encoded command (%[1]s) with chunk width %[2]d
-// and prints the result markers. It runs its own tools with linuxSafePath
+// and prints the result markers, sending at most %[3]d bytes of each
+// stream. It runs its own tools with linuxSafePath
 // and each command with the user's original PATH, in /bin/bash when the
 // guest has it and in /bin/sh otherwise. Commands get </dev/null because
 // the runner itself is read from stdin.
 const linuxRunner = `unset BASH_ENV ENV CDPATH
-unset -f od tr fold mktemp wc rm base64 2>/dev/null
+unset -f dd od tr fold mktemp wc rm base64 2>/dev/null
 P=$PATH
 PATH=` + linuxSafePath + `
 if [ -x /bin/bash ]; then s=/bin/bash; else s=/bin/sh; fi
 d=$(mktemp -d) || exit 1
 i=0
-w() { n=0; od -An -v -tx1 "$d/$2" | tr -d ' \n' | fold -w %[2]d | { while IFS= read -r l || [ -n "$l" ]; do echo "G:$1:$2:$n:$l"; n=$((n+1)); done; }; }
+w() { n=0; dd if="$d/$2" bs=%[3]d count=1 2>/dev/null | od -An -v -tx1 | tr -d ' \n' | fold -w %[2]d | { while IFS= read -r l || [ -n "$l" ]; do echo "G:$1:$2:$n:$l"; n=$((n+1)); done; }; }
 for b in %[1]s; do
 c=$(printf %%s "$b" | base64 -d)
 PATH=$P "$s" -c "$c" </dev/null >"$d/O" 2>"$d/E"; x=$?
@@ -127,11 +143,11 @@ const windowsChildShell = `($PSHOME+'\powershell.exe')`
 // windowsRunner is the PowerShell script that runs each base64-encoded
 // command (%[1]s) in a child shell (%[3]s), matching the old
 // ruddergrade.exe behavior (same flags, same Go-style argument quoting),
-// and prints chunks of width %[2]d. It must contain no double quotes or
+// and prints chunks of width %[2]d, at most %[4]d bytes of each stream. It must contain no double quotes or
 // percent signs because it is passed to cmd.exe inside "..." - [char]34
 // stands in for a quote.
 const windowsRunner = `$q=[char]34;$u=[Text.Encoding]::UTF8;$i=0;` +
-	`function W($y,$k){$h=[BitConverter]::ToString($y).Replace('-','');$n=0;` +
+	`function W($y,$k){$h=[BitConverter]::ToString($y,0,[Math]::Min($y.Length,%[4]d)).Replace('-','');$n=0;` +
 	`for($j=0;$j -lt $h.Length;$j+=%[2]d){'G:'+$i+':'+$k+':'+$n+':'+$h.Substring($j,[Math]::Min(%[2]d,$h.Length-$j));$n++}}` +
 	`foreach($b in @(%[1]s)){$c=$u.GetString([Convert]::FromBase64String($b));` +
 	`$a=$q+(($c -replace ('(\\*)'+$q),('$1$1\'+$q)) -replace '(\\+)$','$1$1')+$q;` +
@@ -151,7 +167,7 @@ func buildLinuxPayload(commands []string) string {
 		// Quoted so an empty command still yields a (empty) loop item.
 		encoded[i] = "'" + base64.StdEncoding.EncodeToString([]byte(c)) + "'"
 	}
-	script := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf(linuxRunner, strings.Join(encoded, " "), chunkHexLen)))
+	script := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf(linuxRunner, strings.Join(encoded, " "), chunkHexLen, streamCapBytes)))
 	var sb strings.Builder
 	for len(script) > linuxPayloadLineLen {
 		sb.WriteString(script[:linuxPayloadLineLen])
@@ -170,7 +186,7 @@ func buildWindowsScript(commands []string, child string) string {
 	for i, c := range commands {
 		quoted[i] = "'" + base64.StdEncoding.EncodeToString([]byte(c)) + "'"
 	}
-	return fmt.Sprintf(windowsRunner, strings.Join(quoted, ","), chunkHexLen, child)
+	return fmt.Sprintf(windowsRunner, strings.Join(quoted, ","), chunkHexLen, child, streamCapBytes)
 }
 
 // buildWindowsDispatch returns the single line to type at a cmd.exe
@@ -189,6 +205,8 @@ func buildWindowsDispatch(commands []string) (string, error) {
 // output and returns one result per command. It tolerates echo/console
 // noise between markers and identical duplicated lines (screen repaints),
 // but rejects gaps, conflicts, malformed hex and missing commands.
+// A stream longer than streamCapBytes keeps its first streamCapBytes and
+// gets truncationNote appended.
 func decodeInlineResults(output string, n int) ([]CommandResult, error) {
 	endMatch := gEndRe.FindStringSubmatch(output)
 	if endMatch == nil {
@@ -242,7 +260,8 @@ func decodeInlineResults(output string, n int) ([]CommandResult, error) {
 		exits[idx] = info
 	}
 
-	decode := func(k streamKey, wantLen int) (string, error) {
+	decode := func(k streamKey, fullLen int) (string, error) {
+		wantLen := min(fullLen, streamCapBytes)
 		parts := chunks[k]
 		seqs := make([]int, 0, len(parts))
 		for s := range parts {
@@ -265,6 +284,11 @@ func decodeInlineResults(output string, n int) ([]CommandResult, error) {
 		}
 		if len(raw) != wantLen {
 			return "", fmt.Errorf("truncated payload for command %d %s: got %d bytes, expected %d", k.cmd, k.stream, len(raw), wantLen)
+		}
+		if fullLen > wantLen {
+			// The cut can split a multi-byte character; drop the fragment.
+			s := strings.TrimRight(strings.ToValidUTF8(string(raw), ""), " \t\r\n")
+			return s + fmt.Sprintf(truncationNote, wantLen, fullLen), nil
 		}
 		return strings.TrimRight(string(raw), " \t\r\n"), nil
 	}

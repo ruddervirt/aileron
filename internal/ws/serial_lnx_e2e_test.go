@@ -95,7 +95,7 @@ func TestRunCommandsSerialLinux_InteractiveShells(t *testing.T) {
 		// history after every command.
 		{shBash, shBash, "bash --noprofile --rcfile $HOME/.rc -i", "function /bin/sh { forge; }\nPROMPT_COMMAND='history -a'\n"},
 		{shDash, shDash, "dash -i", ""},
-		{"busybox ash", "busybox", "busybox ash -i", ""},
+		{"busybox ash", shBusybox, "busybox ash -i", ""},
 	}
 	const secret = "echo grading-secret-7f3a"
 	commands := []string{secret, "echo err >&2; exit 3", strings.Repeat("echo pad; ", 300) + "echo long"}

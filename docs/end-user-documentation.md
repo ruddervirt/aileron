@@ -668,6 +668,8 @@ The grader installs nothing in the guest. It sends a small script over the seria
 
 **Output.** `stdout` and `stderr` lose trailing spaces, tabs and line breaks. This matches the earlier in-guest `ruddergrade` binary.
 
+**Output limit.** Aileron returns at most 96 KiB (98,304 bytes) of each `stdout` and `stderr` stream. If a stream is longer, Aileron keeps its first 96 KiB and adds a line at the end, for example `[output truncated: showing first 98304 of 985084 bytes]`. The `exitCode` is not changed. Make grading commands print a short verdict, not a whole file: large output makes the grade slower, because it travels over the serial console.
+
 **Shell history.** On Linux, the grader turns history off for the session (`unset HISTFILE`, `set +o history`). It never types command text at the prompt: the script travels as base64 input to a reader program. Shells that record every typed line, such as busybox ash, therefore record only two fixed lines with no grading content. On Windows, cmd.exe keeps no history on disk.
 
 **Tamper resistance.** The grader runs inside the login session of the account in `user`. It uses absolute paths and a fixed `PATH`, and it clears `BASH_ENV` and `ENV`. These stop aliases, shell functions, `PATH` entries and doskey macros from changing results. But a student who can edit that account's shell startup files can still replace the whole session and forge results. If results must be tamper-proof, grade as an account that students cannot change.

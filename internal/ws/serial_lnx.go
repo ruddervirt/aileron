@@ -131,31 +131,24 @@ func waitForLinuxShell(console *wsConsole, username, password string) error {
 	return nil
 }
 
-// waitForLinuxResult waits for the shell prompt that follows the runner's
-// output. It gives up after window without a newly finished command, or
-// at deadline. Only runner markers count as progress: wake newlines are
-// echoed by the tty and would otherwise always look like it.
+// waitForLinuxResult collects the runner output up to its end marker (see
+// collectRunnerOutput). It gives up after window without a newly finished
+// command, or at deadline.
 func waitForLinuxResult(console *wsConsole, window time.Duration, deadline time.Time) (string, error) {
-	start := time.Now()
-	lastMarkers := 0
-	for {
-		budget := min(window, time.Until(deadline))
-		if budget <= 0 {
-			return "", fmt.Errorf("grade deadline passed before the linux runner finished")
-		}
-		out, _, err := waitForLinuxPrompt(console, budget, linuxPostCommandWakeDelay)
-		if err == nil || !isTimeoutError(err) || !time.Now().Before(deadline) {
-			return out, err
-		}
-		console.mu.Lock()
-		markers := len(gAnyRe.FindAllString(console.buf.String(), -1))
-		console.mu.Unlock()
-		if markers <= lastMarkers {
-			return "", err
-		}
-		slog.Info("linux grader still running, extending wait", "markers", markers, "elapsed", time.Since(start).Round(time.Second))
-		lastMarkers = markers
+	if !time.Now().Before(deadline) {
+		return "", fmt.Errorf("grade deadline passed before the linux runner finished")
 	}
+	out, sawEnd, err := collectRunnerOutput(console, window, deadline)
+	if err != nil {
+		return "", err
+	}
+	if !sawEnd {
+		if !time.Now().Before(deadline) {
+			return "", fmt.Errorf("grade deadline passed before the linux runner finished (last output: %q)", outputTail(out))
+		}
+		return "", fmt.Errorf("%w for %v (last output: %q)", errNoRunnerProgress, window, outputTail(out))
+	}
+	return out, nil
 }
 
 func waitForLinuxPrompt(console *wsConsole, totalTimeout, wakeDelay time.Duration) (string, []string, error) {

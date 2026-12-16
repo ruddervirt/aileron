@@ -275,65 +275,12 @@ const windowsResultWindow = 4 * time.Minute
 var windowsPromptRe = regexp.MustCompile(`(?i)[A-Z]:\\Windows\\system32>\s*`)
 
 // collectWindowsOutput collects console output after the dispatch until the
-// runner's end marker arrives. It gives up once window passes without a
-// newly finished command, or at deadline. Only runner markers count as
-// progress: console repaints (e.g. PowerShell progress bars) keep bytes
-// arriving without any command finishing. It returns everything collected,
-// including what is still buffered, and whether the end marker was seen.
+// runner's end marker arrives (see collectRunnerOutput). It gives up once
+// window passes without a newly finished command, or at deadline. Only
+// runner markers count as progress: console repaints (e.g. PowerShell
+// progress bars) keep bytes arriving without any command finishing.
 func collectWindowsOutput(console *wsConsole, window time.Duration, deadline time.Time) (string, bool, error) {
-	const (
-		maxPromptSegments   = 20
-		promptCheckInterval = 10 * time.Second
-	)
-	var outputBuilder strings.Builder
-	segments, lastMarkers, lastProgress := 0, 0, time.Now()
-	sawEndMarker := false
-
-	for segments < maxPromptSegments {
-		console.mu.Lock()
-		pending := console.buf.String()
-		console.mu.Unlock()
-		if n := len(gAnyRe.FindAllString(stripANSI(outputBuilder.String()+pending), -1)); n > lastMarkers {
-			lastMarkers, lastProgress = n, time.Now()
-		}
-		limit := lastProgress.Add(window)
-		if deadline.Before(limit) {
-			limit = deadline
-		}
-		remaining := time.Until(limit)
-		if remaining <= 0 {
-			break
-		}
-
-		segment, _, err := console.expectRegex(windowsPromptRe, minDuration(remaining, promptCheckInterval))
-		if err != nil {
-			if isTimeoutError(err) {
-				continue
-			}
-			return "", false, err
-		}
-		outputBuilder.WriteString(segment)
-
-		// Only count a segment if its stripped form contains real content
-		// between prompts; pure screen redraws (e.g. PowerShell module loader
-		// progress bar) repaint the prompt without emitting new output.
-		strippedSegment := stripANSI(segment)
-		nonPromptContent := strings.TrimSpace(windowsPromptRe.ReplaceAllString(strippedSegment, ""))
-		if nonPromptContent != "" {
-			segments++
-		}
-
-		if gEndRe.MatchString(strippedSegment) {
-			sawEndMarker = true
-			break
-		}
-	}
-
-	console.mu.Lock()
-	outputBuilder.WriteString(console.buf.String())
-	console.buf.Reset()
-	console.mu.Unlock()
-	return outputBuilder.String(), sawEndMarker, nil
+	return collectRunnerOutput(console, window, deadline)
 }
 
 // captureCommandChannel waits for SAC to report the Cmd channel created by a
